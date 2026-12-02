@@ -1,5 +1,34 @@
 # Changelog
 
+## [0.1.46](https://github.com/kunchenguid/backpass/compare/backpass-v0.1.45...backpass-v0.1.46) (2026-11-28)
+
+
+### Bug Fixes
+
+* **analyze:** accept fenced JSON when salvaging an exit-5 analysis ([#254](https://github.com/kunchenguid/backpass/issues/254)) ([078263f](https://github.com/kunchenguid/backpass/commit/078263fceb460576aebad11f53cbef0846f1ab93)), closes [#253](https://github.com/kunchenguid/backpass/issues/253)
+
+## [0.1.45](https://github.com/kunchenguid/backpass/compare/backpass-v0.1.44...backpass-v0.1.45) (2026-11-24)
+
+
+### Bug Fixes
+
+* **agents:** omit effort overlay for explicit off on claude, codex and opencode ([#251](https://github.com/kunchenguid/backpass/issues/251)) ([b197999](https://github.com/kunchenguid/backpass/commit/b1979998c62700d05ffb57d0d41b68c6eedbe0f7))
+
+## [0.1.44](https://github.com/kunchenguid/backpass/compare/backpass-v0.1.43...backpass-v0.1.44) (2026-11-02)
+
+
+### Bug Fixes
+
+* preserve evidence cache correctness across memory targets ([#238](https://github.com/kunchenguid/backpass/issues/238)) ([641b30f](https://github.com/kunchenguid/backpass/commit/641b30fadf9ba75d52524c79213f556083dfc22f))
+
+## [0.1.43](https://github.com/kunchenguid/backpass/compare/backpass-v0.1.42...backpass-v0.1.43) (2026-10-30)
+
+
+### Bug Fixes
+
+* mark successfully applied proposals to prevent replay ([#241](https://github.com/kunchenguid/backpass/issues/241)) ([0c864ce](https://github.com/kunchenguid/backpass/commit/0c864ce29e355590a4ccea6eea79e5c3147b302b))
+* retain completed analysis after acpx permission denials ([#245](https://github.com/kunchenguid/backpass/issues/245)) ([1ae68b8](https://github.com/kunchenguid/backpass/commit/1ae68b8f7e5134ee31edce39751927dc3e0ec290))
+
 ## [0.1.42](https://github.com/kunchenguid/backpass/compare/backpass-v0.1.41...backpass-v0.1.42) (2026-10-29)
 
 
