@@ -1,4 +1,5 @@
 import { parseMemoryUnits, similarity } from "./memory.js";
+import { redact } from "./redact.js";
 import { parseSince } from "./config.js";
 import { sha256 } from "./state.js";
 import { corroborationIdentityOf } from "./transcript.js";
@@ -301,9 +302,11 @@ export function recordGapObservations(ledger, evidenceRecords, options = {}) {
           sessions: {},
         };
       } else {
+        // Defense in depth: phrasings merge forward across runs, so a raw phrase that
+        // predated store-time redaction is scrubbed here too, however it arrived.
         entry.phrasings = [
           ...new Set([entry.proposedInstruction, ...(entry.phrasings || []), gap.proposedInstruction]),
-        ];
+        ].map(redact);
         if (gap.proposedInstruction.length < entry.proposedInstruction.length) {
           // Keep the shortest phrasing: it generalizes best (same rule as the in-run fold).
           entry.proposedInstruction = gap.proposedInstruction;
@@ -356,7 +359,7 @@ export function recordGapObservations(ledger, evidenceRecords, options = {}) {
           ),
           gap.proposedInstruction,
         ]),
-      ];
+      ].map(redact);
       entry.sessions[destinationIdentity] = {
         firstObservedAt: firstObservedAt || observedAt,
         observedAt,

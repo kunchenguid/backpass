@@ -6,6 +6,7 @@ import { isDeepStrictEqual } from "node:util";
 
 import { STATE_DIRNAME } from "./config.js";
 import { UserError, warn } from "./logger.js";
+import { redact } from "./redact.js";
 import { ensureLocalExclude } from "./repo.js";
 import { transcriptIdentity } from "./transcript.js";
 
@@ -32,6 +33,41 @@ export const STATE_EXCLUDE_LINE = `${STATE_DIRNAME}/`;
  *   synthesis/             the staging copy the synthesis agent edits natively (src/workspace.js)
  *   apply/                 the rendered Lavish apply surface
  */
+/**
+ * The gap ledger predates store-time evidence redaction, so entries written by older
+ * versions can still carry raw model free text. Scrub at the single load point: every
+ * consumer (the open-gap index the analysis prompt renders, the fold, the consolidation
+ * call) reads through `readGapLedger`, and the next `writeGapLedger` persists the
+ * scrubbed form. Only prose fields pass through the redactor; ids, source labels,
+ * timestamps, hashes, and projects are identity, not free text.
+ */
+function scrubGapLedger(ledger) {
+  const proseFields = ["mistake", "quote", "proposedInstruction", "coveredBySkill"];
+  const scrubPhrasings = (phrasings) => phrasings.map((text) => (typeof text === "string" ? redact(text) : text));
+  const scrubObservation = (observation) => {
+    if (!observation || typeof observation !== "object") return observation;
+    const scrubbed = { ...observation };
+    // Only fields that are present are touched: an absent field must not gain an
+    // `undefined` key, or exact-shape comparisons downstream would see a new record.
+    for (const field of proseFields) {
+      if (typeof scrubbed[field] === "string") scrubbed[field] = redact(scrubbed[field]);
+    }
+    if (Array.isArray(scrubbed.phrasings)) scrubbed.phrasings = scrubPhrasings(scrubbed.phrasings);
+    return scrubbed;
+  };
+  for (const entry of Object.values(ledger.entries)) {
+    if (!entry || typeof entry !== "object") continue;
+    for (const field of proseFields) {
+      if (typeof entry[field] === "string") entry[field] = redact(entry[field]);
+    }
+    if (Array.isArray(entry.phrasings)) entry.phrasings = scrubPhrasings(entry.phrasings);
+    for (const [identity, observation] of Object.entries(entry.sessions || {})) {
+      entry.sessions[identity] = scrubObservation(observation);
+    }
+  }
+  return ledger;
+}
+
 export class State {
   /**
    * @param {string} repoRoot project checkout, or ignored when `options.stateDir` is set
@@ -209,7 +245,7 @@ export class State {
   readGapLedger() {
     const value = this.readJsonFile(this.gapLedgerPath, null);
     return value && value.version === 1 && value.entries && typeof value.entries === "object"
-      ? value
+      ? scrubGapLedger(value)
       : { version: 1, entries: {} };
   }
 

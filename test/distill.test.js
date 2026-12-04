@@ -124,8 +124,23 @@ test("provider key shapes beyond the sk- family are redacted, look-alikes are no
   // npm.
   assert.match(redact(`key npm_${"n".repeat(20)}`), /\[redacted:NPM_TOKEN\]/);
   assert.equal(redact("npm_config_registry"), "npm_config_registry");
-  // A specific label survives when the assignment net then sees the line.
-  assert.equal(redact(`ZAI_API_KEY=${zhipuId}.${"z".repeat(16)}`), "ZAI_API_KEY=[redacted:ZHIPU_KEY]");
+  // A key ending in '-' has no trailing word boundary, so the terminator is a lookahead
+  // over the token alphabet, and a longer-than-key run is not mangled by backtracking.
+  assert.match(redact(`key AIza${"a".repeat(34)}-`), /\[redacted:GOOGLE_KEY\]/);
+  assert.equal(redact(`key AIza${"a".repeat(36)}`), `key AIza${"a".repeat(36)}`);
+  // Free-text tokens still redact whole, and a provider shape as an assignment VALUE
+  // masks generically: assignments run first, so a provider pattern can only have
+  // matched the variable NAME - which is kept, because the secret was the value.
+  assert.match(redact("token github_pat_ABCDEFGHIJKLMNOPQRSTUVWXYZ123456"), /\[redacted:GITHUB_TOKEN\]/);
+  assert.equal(redact(`ZAI_API_KEY=${zhipuId}.${"z".repeat(16)}`), "ZAI_API_KEY=[redacted]");
+  assert.equal(
+    redact("github_pat_production_access_token=hunter2hunter2"),
+    "github_pat_production_access_token=[redacted]",
+  );
+  assert.equal(redact("npm_production_access_tokens=hunter2hunter2"), "npm_production_access_tokens=[redacted]");
+  assert.equal(redact("hf_production_token_store=hunter2hunter2"), "hf_production_token_store=[redacted]");
+  assert.equal(redact("glpat-production-tokens=hunter2hunter2"), "glpat-production-tokens=[redacted]");
+  assert.equal(redact("sk-svcacct-production-apikeys=hunter2hunter2"), "sk-svcacct-production-apikeys=[redacted]");
 });
 
 test("redaction leaves benign token-count arguments alone", () => {

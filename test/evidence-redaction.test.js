@@ -6,6 +6,8 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 
 import { sanitizeEvidence } from "../src/analyze.js";
+import { renderOpenGapIndex } from "../src/gap-ledger.js";
+import { State } from "../src/state.js";
 import { annotatePrompts, runCli, snapshotTree } from "./helpers/synthesis-cli.js";
 
 /**
@@ -103,6 +105,58 @@ test("a raw-secret quote is still dropped when the model claims the trace says i
   );
   assert.equal(kept.positive.length, 1);
   assert.equal(kept.positive[0].quote, "showed [redacted:ZHIPU_KEY] and moved on");
+});
+
+test("a pre-fix gap ledger is scrubbed at load, renders scrubbed, and stays scrubbed when rewritten", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "backpass-redact-ledger-"));
+  const ledgerPath = path.join(dir, "gap-ledger.json");
+  const at = new Date().toISOString();
+  // The shape a pre-fix run wrote: raw model free text in every prose field.
+  fs.writeFileSync(
+    ledgerPath,
+    JSON.stringify({
+      version: 1,
+      entries: {
+        a1b2c3d4e5f60718: {
+          id: "a1b2c3d4e5f60718",
+          memoryPath: "AGENTS.md",
+          proposedInstruction: `Never echo ${SECRET} into any log.`,
+          phrasings: [`Never echo ${SECRET} into any log.`, `Keep ${SECRET} out of logs.`],
+          sessions: {
+            "legacy-session": {
+              firstObservedAt: at,
+              observedAt: at,
+              sessionStartedAt: null,
+              memoryHash: null,
+              source: "pi · legacy · 2026-08-01",
+              sourceSessionId: "legacy-session",
+              sightingIds: ["legacy-session"],
+              mistake: `deployed with ${SECRET} visible`,
+              quote: `output contained ${SECRET}`,
+              recurrenceRisk: "high",
+              phrasings: [`Never echo ${SECRET} into any log.`],
+              domain: "project",
+            },
+          },
+        },
+      },
+    }),
+  );
+
+  const state = new State(dir, { stateDir: dir });
+  const loaded = state.readGapLedger();
+  const stored = JSON.stringify(loaded);
+  assert.ok(!stored.includes(SECRET), "the loaded ledger must not carry the raw secret");
+  assert.ok(stored.includes(REDACTED), "the scrubbed form carries the redacted marker");
+
+  // The open-gap index is what the analysis prompt renders as OPEN_GAPS.
+  const index = renderOpenGapIndex(loaded, "AGENTS.md");
+  assert.ok(!index.includes(SECRET), "the rendered index must not carry the raw secret");
+  assert.ok(index.includes(REDACTED), "the rendered index carries the redacted marker");
+
+  // The next write (every propose run rewrites the ledger) persists the scrubbed form.
+  state.writeGapLedger(loaded);
+  assert.ok(!fs.readFileSync(ledgerPath, "utf8").includes(SECRET), "the rewritten ledger file is scrubbed");
 });
 
 const MEMORY = "# Agent memory\n\n- Check the deployment dashboard after every deploy.\n";
@@ -218,6 +272,42 @@ test("a raw-derived secret echoed by the analysis model never reaches evidence, 
   const sessionFile = writePiSession(home, "s1", dir, `Please deploy using ${SECRET}.`);
   writePiSession(home, "s2", dir, `Please deploy using ${SECRET}.`);
 
+  // A ledger written by a pre-fix run, with the raw secret still in its prose fields:
+  // the run below must load it scrubbed (no consumer or prompt ever sees the raw text)
+  // and persist the scrubbed form when it rewrites the ledger.
+  const seededAt = new Date().toISOString();
+  fs.mkdirSync(path.join(dir, ".backpass"), { recursive: true });
+  fs.writeFileSync(
+    path.join(dir, ".backpass", "gap-ledger.json"),
+    JSON.stringify({
+      version: 1,
+      entries: {
+        a1b2c3d4e5f60718: {
+          id: "a1b2c3d4e5f60718",
+          memoryPath: "AGENTS.md",
+          proposedInstruction: `Rotate the stale deploy credential behind ${SECRET}.`,
+          phrasings: [`Rotate the stale deploy credential behind ${SECRET}.`],
+          sessions: {
+            "legacy-session": {
+              firstObservedAt: seededAt,
+              observedAt: seededAt,
+              sessionStartedAt: null,
+              memoryHash: null,
+              source: "pi · legacy · 2026-08-01",
+              sourceSessionId: "legacy-session",
+              sightingIds: ["legacy-session"],
+              mistake: `deployed with ${SECRET} visible`,
+              quote: `output contained ${SECRET}`,
+              recurrenceRisk: "high",
+              phrasings: [`Rotate the stale deploy credential behind ${SECRET}.`],
+              domain: "project",
+            },
+          },
+        },
+      },
+    }),
+  );
+
   // The raw source really does carry the secret: the model had something to echo.
   assert.ok(fs.readFileSync(sessionFile, "utf8").includes(SECRET));
 
@@ -263,4 +353,10 @@ test("a raw-derived secret echoed by the analysis model never reaches evidence, 
   const annotate = annotatePrompts(dir);
   assert.ok(annotate.length >= 1, "at least one annotation turn ran");
   for (const prompt of annotate) assert.ok(!prompt.includes(SECRET), "annotation prompts stay clean");
+
+  // The pre-fix ledger was rewritten scrubbed: the file on disk carries only the
+  // redacted form, so no later run re-imports the raw secret.
+  const ledgerOnDisk = fs.readFileSync(path.join(dir, ".backpass", "gap-ledger.json"), "utf8");
+  assert.ok(!ledgerOnDisk.includes(SECRET), "the rewritten gap ledger carries no raw secret");
+  assert.ok(ledgerOnDisk.includes(REDACTED), "the rewritten gap ledger carries the redacted marker");
 });
