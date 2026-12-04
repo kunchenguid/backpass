@@ -9,6 +9,7 @@ import { getAdapter, readTranscript } from "./discovery/index.js";
 import { instructionUnits, renderInstructionIndex } from "./memory.js";
 import { renderSkillIndexForAnalysis } from "./skills.js";
 import { renderPrompt } from "./prompts.js";
+import { redact } from "./redact.js";
 import { renderOpenGapIndex } from "./gap-ledger.js";
 import { evidenceKey, isEvidenceFresh, safeFileName } from "./state.js";
 import { emitProgress } from "./progress.js";
@@ -172,6 +173,15 @@ function foldSpace(text) {
  *
  * `quotesNotInTrace` counts what the trace check rejected, so a run whose analysis model
  * paraphrases everything reads as that rather than as a clean repo.
+ *
+ * Everything the model returns is redacted here, at the store, not at render time. The
+ * trace the model saw was already redacted (src/distill.js), but the model can still
+ * echo raw secrets: it may open the raw transcript the trace points at (when
+ * `usedRawTranscript` is true the trace check is skipped, so nothing upstream rejects
+ * the quote), and its own free text (effect, mistake, proposed instruction) is not
+ * constrained to trace text at all. Redacting once, before the evidence is persisted,
+ * means every downstream consumer - the gap ledger, the fold, the synthesis and
+ * annotation prompts, the proposal - sees the same already-redacted representation.
  */
 export function sanitizeEvidence(parsed, memoryFile = null, trace = null) {
   const clean = {
@@ -199,9 +209,9 @@ export function sanitizeEvidence(parsed, memoryFile = null, trace = null) {
       if (validInstructions && !validInstructions.has(instruction)) continue;
       const entry = {
         instruction,
-        moment: String(item.moment ?? "").slice(0, 80),
-        effect: String(item.effect ?? "").slice(0, 400),
-        quote: item.quote.trim().slice(0, 600),
+        moment: redact(String(item.moment ?? "")).slice(0, 80),
+        effect: redact(String(item.effect ?? "")).slice(0, 400),
+        quote: redact(item.quote.trim()).slice(0, 600),
       };
       // The class is what keeps "the agent skipped the rule" from being read as "the
       // rule caused harm" downstream. Only an explicit judged value is kept; records
@@ -214,10 +224,10 @@ export function sanitizeEvidence(parsed, memoryFile = null, trace = null) {
   for (const item of Array.isArray(parsed.gaps) ? parsed.gaps : []) {
     if (!hasQuote(item) || typeof item.proposedInstruction !== "string") continue;
     const gap = {
-      mistake: String(item.mistake ?? "").slice(0, 400),
-      proposedInstruction: item.proposedInstruction.trim().slice(0, 400),
+      mistake: redact(String(item.mistake ?? "")).slice(0, 400),
+      proposedInstruction: redact(item.proposedInstruction.trim()).slice(0, 400),
       recurrenceRisk: ["high", "medium", "low"].includes(item.recurrenceRisk) ? item.recurrenceRisk : "medium",
-      quote: item.quote.trim().slice(0, 600),
+      quote: redact(item.quote.trim()).slice(0, 600),
       domain: item.domain === "orchestration" ? "orchestration" : "project",
     };
     if (typeof item.matchesGap === "string" && /^[0-9a-f]{16}$/.test(item.matchesGap.trim())) {
@@ -228,7 +238,7 @@ export function sanitizeEvidence(parsed, memoryFile = null, trace = null) {
     // failed triggers per skill; an absent or empty value simply means "no skill covers
     // this" and records nothing.
     if (typeof item.coveredBySkill === "string" && item.coveredBySkill.trim()) {
-      gap.coveredBySkill = item.coveredBySkill.trim().slice(0, 120);
+      gap.coveredBySkill = redact(item.coveredBySkill.trim()).slice(0, 120);
     }
     clean.gaps.push(gap);
   }
