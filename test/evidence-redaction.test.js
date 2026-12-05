@@ -252,6 +252,13 @@ process.exit(0);
 );
 fs.chmodSync(fakeAcpx, 0o755);
 
+// The analysis agent is pinned to pi, so the role's default effort (medium) rides along
+// and `src/harness-invoke.js` applies it by wrapping the `pi` binary it finds on PATH.
+// CI installs no Pi, so stand a never-spawned one in beside the fake acpx - the same
+// setup the other CLI tests (test/gap-domain-cli.test.js) use.
+fs.writeFileSync(path.join(fakeDir, "pi"), `#!${process.execPath}\nprocess.exit(0);\n`);
+fs.chmodSync(path.join(fakeDir, "pi"), 0o755);
+
 // Hermetic config home for the spawned CLI children: `runCli` spreads `process.env`,
 // which the suite runner isolates via `test/helpers/hermetic-config.js` - keep that
 // isolation explicit so this file never reads a real personal config (or its
@@ -318,6 +325,7 @@ test("a raw-derived secret echoed by the analysis model never reaches evidence, 
     HOME: home,
     USERPROFILE: home,
     XDG_CONFIG_HOME: configHome,
+    PATH: `${fakeDir}${path.delimiter}${process.env.PATH}`,
     BACKPASS_ACPX_BIN: fakeAcpx,
   };
   const analyzed = runCli(dir, ["analyze", ...commonArgs, "--analysis-agent", "pi"], { env });
