@@ -14,26 +14,6 @@ import { transcriptIdentity } from "./transcript.js";
 export const STATE_EXCLUDE_LINE = `${STATE_DIRNAME}/`;
 
 /**
- * All mutable run state lives in a `.backpass/` directory, kept out of git via the
- * repo's local exclude (`.git/info/exclude`, written idempotently by `ensure()` on every
- * command, so a plain `backpass` run with no prior `init` is excluded too) rather than
- * the tracked `.gitignore`:
- *
- *   scan-cache.json        path+mtime+size -> association verdict (design section 2.2)
- *   evidence/<identity>.json per-transcript tier-1 analysis output (design section 3)
- *   evidence-summary.json  folded evidence (stage 2)
- *   proposal.json          latest parseable tier-2 synthesis; absent if none was produced (stage 3)
- *   rejections.json        edits the human rejected, and the evidence weight behind them
- *                          (hunk key always; add/rewrite/remove also remember gap and
- *                          instruction identities so a reworded proposal stays suppressed)
- *   gap-ledger.json        gap observations by gap and session, accumulated across runs (src/gap-ledger.js)
- *   agent-probe-cache.json TTL'd availability/auth verdicts per agent|model (src/agents.js)
- *   prompts/               the exact prompts of the last run, one file per model turn
- *   raw/                   a SQLite-store session's events while its analysis call runs (src/analyze.js)
- *   synthesis/             the staging copy the synthesis agent edits natively (src/workspace.js)
- *   apply/                 the rendered Lavish apply surface
- */
-/**
  * The gap ledger predates store-time evidence redaction, so entries written by older
  * versions can still carry raw model free text. Scrub at the single load point: every
  * consumer (the open-gap index the analysis prompt renders, the fold, the consolidation
@@ -68,6 +48,26 @@ function scrubGapLedger(ledger) {
   return ledger;
 }
 
+/**
+ * All mutable run state lives in a `.backpass/` directory, kept out of git via the
+ * repo's local exclude (`.git/info/exclude`, written idempotently by `ensure()` on every
+ * command, so a plain `backpass` run with no prior `init` is excluded too) rather than
+ * the tracked `.gitignore`:
+ *
+ *   scan-cache.json        path+mtime+size -> association verdict (design section 2.2)
+ *   evidence/<identity>.json per-transcript tier-1 analysis output (design section 3)
+ *   evidence-summary.json  folded evidence (stage 2)
+ *   proposal.json          latest parseable tier-2 synthesis; absent if none was produced (stage 3)
+ *   rejections.json        edits the human rejected, and the evidence weight behind them
+ *                          (hunk key always; add/rewrite/remove also remember gap and
+ *                          instruction identities so a reworded proposal stays suppressed)
+ *   gap-ledger.json        gap observations by gap and session, accumulated across runs (src/gap-ledger.js)
+ *   agent-probe-cache.json TTL'd availability/auth verdicts per agent|model (src/agents.js)
+ *   prompts/               the exact prompts of the last run, one file per model turn
+ *   raw/                   a SQLite-store session's events while its analysis call runs (src/analyze.js)
+ *   synthesis/             the staging copy the synthesis agent edits natively (src/workspace.js)
+ *   apply/                 the rendered Lavish apply surface
+ */
 export class State {
   /**
    * @param {string} repoRoot project checkout, or ignored when `options.stateDir` is set
