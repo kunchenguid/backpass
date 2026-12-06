@@ -190,7 +190,7 @@ test("the first analysis performs work, an unchanged second reuses it, and --for
   );
 });
 
-test("successful v4 evidence remains reusable after permission-denial recovery is added", () => {
+test("successful v5 evidence remains reusable after evidence redaction is added", () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "backpass-reuse-home-"));
   const dir = initRepo(MEMORY);
   writeSession(home, "session-a", dir);
@@ -203,7 +203,7 @@ test("successful v4 evidence remains reusable after permission-denial recovery i
     fs.readdirSync(evidenceDir).find((name) => name.endsWith(".json")),
   );
   const evidence = JSON.parse(fs.readFileSync(evidenceFile, "utf8"));
-  evidence.key = evidence.key.replace(/:analysis-index-v\d+$/, ":analysis-index-v4");
+  evidence.key = evidence.key.replace(/:analysis-index-v\d+$/, ":analysis-index-v5");
   fs.writeFileSync(evidenceFile, `${JSON.stringify(evidence, null, 2)}\n`);
 
   const upgraded = runAnalyze(dir, home);

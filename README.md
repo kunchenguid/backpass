@@ -388,7 +388,9 @@ influence - and so are quotes that do not actually appear in the distilled trace
 to come from, compared whitespace-folded so the trace's line wrapping never rejects a real
 quote. A paraphrase is a claim without evidence. The check is skipped only when the analysis
 reports `usedRawTranscript`, because then the quote may legitimately come from text the
-distiller truncated or elided. When a run discards quotes this way it says so on stderr:
+distiller truncated or elided. Whatever the model returns is redacted again before it is
+stored - quotes included - so a secret the analysis agent saw in that raw transcript never
+lands in `.backpass/` through the evidence. When a run discards quotes this way it says so on stderr:
 a model that paraphrases instead of copying produces fewer findings, not cleaner ones.
 Negative evidence is weighted highest, but its class determines what it supports:
 non-compliance supports reinforcement, while only harm supports removal.

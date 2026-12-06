@@ -92,6 +92,57 @@ test("obvious secrets are redacted before a trace reaches any model", () => {
   assert.equal(redact("nothing sensitive here"), "nothing sensitive here");
 });
 
+test("provider key shapes beyond the sk- family are redacted, look-alikes are not", () => {
+  // All values below are invented shapes, not real credentials.
+  const zhipuId = "0123456789abcdef".repeat(2); // 32 hex
+  // Zhipu / z.ai: hex id, dot, secret suffix.
+  assert.match(redact(`key ${zhipuId}.${"z".repeat(16)}`), /\[redacted:ZHIPU_KEY\]/);
+  assert.equal(
+    redact(`digest ${zhipuId.slice(0, 31)}.${"z".repeat(16)}`),
+    `digest ${zhipuId.slice(0, 31)}.${"z".repeat(16)}`,
+  );
+  assert.equal(redact(`digest ${"a".repeat(64)} no dot`), `digest ${"a".repeat(64)} no dot`);
+  // Google: AIza + exactly 35 more characters.
+  assert.match(redact(`key AIza${"a".repeat(35)}`), /\[redacted:GOOGLE_KEY\]/);
+  assert.equal(redact(`key AIza${"a".repeat(10)}`), `key AIza${"a".repeat(10)}`);
+  // GitHub fine-grained PAT.
+  assert.match(redact(`key github_pat_${"g".repeat(22)}`), /\[redacted:GITHUB_TOKEN\]/);
+  assert.equal(redact("github_pat_documentation"), "github_pat_documentation");
+  // GitLab PAT.
+  assert.match(redact(`key glpat-${"L".repeat(16)}`), /\[redacted:GITLAB_TOKEN\]/);
+  assert.equal(redact("glpat-short"), "glpat-short");
+  // OpenAI service-account keys (hyphens the generic sk- run cannot cross).
+  assert.match(redact(`key sk-svcacct-${"s".repeat(16)}`), /\[redacted:OPENAI_KEY\]/);
+  assert.equal(redact("sk-svcacct-short"), "sk-svcacct-short");
+  // Hugging Face.
+  assert.match(redact(`key hf_${"h".repeat(20)}`), /\[redacted:HUGGINGFACE_TOKEN\]/);
+  assert.equal(redact("hf_shortname"), "hf_shortname");
+  // Stripe live secret and restricted keys; the publishable pk_ prefix stays.
+  assert.match(redact(`key sk_live_${"s".repeat(16)}`), /\[redacted:STRIPE_KEY\]/);
+  assert.match(redact(`key rk_live_${"r".repeat(16)}`), /\[redacted:STRIPE_KEY\]/);
+  assert.equal(redact(`pk_live_${"p".repeat(20)}`), `pk_live_${"p".repeat(20)}`);
+  // npm.
+  assert.match(redact(`key npm_${"n".repeat(20)}`), /\[redacted:NPM_TOKEN\]/);
+  assert.equal(redact("npm_config_registry"), "npm_config_registry");
+  // A key ending in '-' has no trailing word boundary, so the terminator is a lookahead
+  // over the token alphabet, and a longer-than-key run is not mangled by backtracking.
+  assert.match(redact(`key AIza${"a".repeat(34)}-`), /\[redacted:GOOGLE_KEY\]/);
+  assert.equal(redact(`key AIza${"a".repeat(36)}`), `key AIza${"a".repeat(36)}`);
+  // Free-text tokens still redact whole, and a provider shape as an assignment VALUE
+  // masks generically: assignments run first, so a provider pattern can only have
+  // matched the variable NAME - which is kept, because the secret was the value.
+  assert.match(redact("token github_pat_ABCDEFGHIJKLMNOPQRSTUVWXYZ123456"), /\[redacted:GITHUB_TOKEN\]/);
+  assert.equal(redact(`ZAI_API_KEY=${zhipuId}.${"z".repeat(16)}`), "ZAI_API_KEY=[redacted]");
+  assert.equal(
+    redact("github_pat_production_access_token=hunter2hunter2"),
+    "github_pat_production_access_token=[redacted]",
+  );
+  assert.equal(redact("npm_production_access_tokens=hunter2hunter2"), "npm_production_access_tokens=[redacted]");
+  assert.equal(redact("hf_production_token_store=hunter2hunter2"), "hf_production_token_store=[redacted]");
+  assert.equal(redact("glpat-production-tokens=hunter2hunter2"), "glpat-production-tokens=[redacted]");
+  assert.equal(redact("sk-svcacct-production-apikeys=hunter2hunter2"), "sk-svcacct-production-apikeys=[redacted]");
+});
+
 test("redaction leaves benign token-count arguments alone", () => {
   assert.equal(redact("max_output_tokens:12000,yield_time_ms:1000"), "max_output_tokens:12000,yield_time_ms:1000");
   assert.equal(
