@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.47](https://github.com/kunchenguid/backpass/compare/backpass-v0.1.46...backpass-v0.1.47) (2026-12-06)
+
+
+### Bug Fixes
+
+* **redact:** store evidence redacted and cover missing provider-key shapes ([#257](https://github.com/kunchenguid/backpass/issues/257)) ([7a2e51e](https://github.com/kunchenguid/backpass/commit/7a2e51e3519390ceaf5152af68822e5b1164dd80))
+
 ## [0.1.46](https://github.com/kunchenguid/backpass/compare/backpass-v0.1.45...backpass-v0.1.46) (2026-11-28)
 
 
