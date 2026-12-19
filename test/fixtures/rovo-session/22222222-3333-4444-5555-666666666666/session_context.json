@@ -1,0 +1,348 @@
+{
+    "id": "22222222-3333-4444-5555-666666666666",
+    "deps": {
+        "artifacts": {
+            "metadata.json": {
+                "bookmarks": [],
+                "compaction_threshold_tokens": null,
+                "context_pressure": {
+                    "compaction_count": 0,
+                    "last_band": null
+                },
+                "fork_data": null,
+                "is_manual_title": false,
+                "title": "Fix failing add test",
+                "workspace_path": "/repo/demo"
+            }
+        }
+    },
+    "message_history": [
+        {
+            "parts": [
+                {
+                    "content": "You are \"Rovo\" - a friendly and helpful AI agent.",
+                    "timestamp": "2026-12-17T17:10:00.000000Z",
+                    "dynamic_ref": null,
+                    "part_kind": "system-prompt"
+                },
+                {
+                    "content": "",
+                    "timestamp": "2026-12-17T17:10:00.000000Z",
+                    "dynamic_ref": "memory_prompt",
+                    "part_kind": "system-prompt"
+                },
+                {
+                    "content": "<system-reminder>\nCurrent time: Thursday, 2026-12-17 22:10:01\n</system-reminder>",
+                    "timestamp": "2026-12-17T17:10:01.000000Z",
+                    "part_kind": "user-prompt"
+                },
+                {
+                    "content": "Fix the failing test in src/add.js.",
+                    "timestamp": "2026-12-17T17:10:01.000000Z",
+                    "part_kind": "user-prompt"
+                },
+                {
+                    "content": "My top jira projects are [{'url': 'https://example.atlassian.net/browse/DEMO', 'name': 'Demo'}]",
+                    "timestamp": "2026-12-17T17:10:01.000000Z",
+                    "part_kind": "user-prompt"
+                },
+                {
+                    "content": "\n\n<system_message>\nWhen referring to people, use their name or gender-neutral language.\n</system_message>",
+                    "timestamp": "2026-12-17T17:10:01.000000Z",
+                    "part_kind": "user-prompt"
+                }
+            ],
+            "instructions": null,
+            "kind": "request",
+            "timestamp": "2026-12-17T17:10:01.000000Z",
+            "run_id": "run-1"
+        },
+        {
+            "parts": [
+                {
+                    "content": "",
+                    "id": null,
+                    "signature": "c2lnbmF0dXJl",
+                    "provider_name": "anthropic",
+                    "provider_details": null,
+                    "part_kind": "thinking"
+                },
+                {
+                    "content": "Running the tests first.",
+                    "id": null,
+                    "provider_name": null,
+                    "provider_details": null,
+                    "part_kind": "text"
+                },
+                {
+                    "tool_name": "bash",
+                    "args": "{\"command\": \"npm test\", \"_intent\": \"Run the test suite\"}",
+                    "tool_call_id": "toolu_01",
+                    "tool_kind": null,
+                    "id": null,
+                    "provider_name": null,
+                    "provider_details": null,
+                    "part_kind": "tool-call"
+                }
+            ],
+            "usage": {
+                "input_tokens": 1200,
+                "output_tokens": 40
+            },
+            "model_name": "claude-opus-5",
+            "timestamp": "2026-12-17T17:10:05.000000Z",
+            "kind": "response",
+            "provider_name": "anthropic",
+            "finish_reason": "tool_call",
+            "run_id": "run-1",
+            "state": "complete"
+        },
+        {
+            "parts": [
+                {
+                    "tool_name": "bash",
+                    "content": "1 failing: add(2, 3) expected 5, got -1",
+                    "tool_call_id": "toolu_01",
+                    "tool_kind": null,
+                    "metadata": null,
+                    "timestamp": "2026-12-17T17:10:09.000000Z",
+                    "outcome": "success",
+                    "part_kind": "tool-return"
+                },
+                {
+                    "content": "You have used 1 iteration.",
+                    "timestamp": "2026-12-17T17:10:09.000000Z",
+                    "part_kind": "user-prompt"
+                },
+                {
+                    "content": "<system-reminder>\nCurrent time: Thursday, 2026-12-17 22:10:09\n</system-reminder>",
+                    "timestamp": "2026-12-17T17:10:09.000000Z",
+                    "part_kind": "user-prompt"
+                }
+            ],
+            "instructions": null,
+            "kind": "request",
+            "timestamp": "2026-12-17T17:10:09.000000Z",
+            "run_id": "run-1"
+        },
+        {
+            "parts": [
+                {
+                    "tool_name": "find_and_replace_code",
+                    "args": "{\"file_path\": \"src/add.js\", \"find\": \"a - b\"",
+                    "tool_call_id": "toolu_02",
+                    "tool_kind": null,
+                    "id": null,
+                    "provider_name": null,
+                    "provider_details": null,
+                    "part_kind": "tool-call"
+                }
+            ],
+            "usage": {
+                "input_tokens": 1200,
+                "output_tokens": 40
+            },
+            "model_name": "claude-opus-5",
+            "timestamp": "2026-12-17T17:10:12.000000Z",
+            "kind": "response",
+            "provider_name": "anthropic",
+            "finish_reason": "tool_call",
+            "run_id": "run-1",
+            "state": "complete"
+        },
+        {
+            "parts": [
+                {
+                    "content": [
+                        {
+                            "type": "json_invalid",
+                            "loc": [],
+                            "msg": "Invalid JSON: EOF while parsing an object at line 1 column 41",
+                            "input": "{\"file_path\": \"src/add.js\", \"find\": \"a - b\""
+                        }
+                    ],
+                    "tool_name": "find_and_replace_code",
+                    "tool_call_id": "toolu_02",
+                    "timestamp": "2026-12-17T17:10:12.000000Z",
+                    "part_kind": "retry-prompt"
+                },
+                {
+                    "content": "You have used 2 iterations.",
+                    "timestamp": "2026-12-17T17:10:12.000000Z",
+                    "part_kind": "user-prompt"
+                }
+            ],
+            "instructions": null,
+            "kind": "request",
+            "timestamp": "2026-12-17T17:10:12.000000Z",
+            "run_id": "run-1"
+        },
+        {
+            "parts": [
+                {
+                    "tool_name": "find_and_replace_code",
+                    "args": {
+                        "file_path": "src/add.js",
+                        "find": "a - b",
+                        "replace": "a + b"
+                    },
+                    "tool_call_id": "toolu_03",
+                    "tool_kind": null,
+                    "id": null,
+                    "provider_name": null,
+                    "provider_details": null,
+                    "part_kind": "tool-call"
+                }
+            ],
+            "usage": {
+                "input_tokens": 1200,
+                "output_tokens": 40
+            },
+            "model_name": "claude-opus-5",
+            "timestamp": "2026-12-17T17:10:15.000000Z",
+            "kind": "response",
+            "provider_name": "anthropic",
+            "finish_reason": "tool_call",
+            "run_id": "run-1",
+            "state": "complete"
+        },
+        {
+            "parts": [
+                {
+                    "tool_name": "find_and_replace_code",
+                    "content": "Successfully replaced code in src/add.js",
+                    "tool_call_id": "toolu_03",
+                    "tool_kind": null,
+                    "metadata": null,
+                    "timestamp": "2026-12-17T17:10:16.000000Z",
+                    "outcome": "success",
+                    "part_kind": "tool-return"
+                },
+                {
+                    "content": "You have used 3 iterations.",
+                    "timestamp": "2026-12-17T17:10:16.000000Z",
+                    "part_kind": "user-prompt"
+                }
+            ],
+            "instructions": null,
+            "kind": "request",
+            "timestamp": "2026-12-17T17:10:16.000000Z",
+            "run_id": "run-1"
+        },
+        {
+            "parts": [
+                {
+                    "content": "Fixed `add` in src/add.js: it subtracted instead of adding.",
+                    "id": null,
+                    "provider_name": null,
+                    "provider_details": null,
+                    "part_kind": "text"
+                }
+            ],
+            "usage": {
+                "input_tokens": 1200,
+                "output_tokens": 40
+            },
+            "model_name": "claude-opus-5",
+            "timestamp": "2026-12-17T17:10:19.000000Z",
+            "kind": "response",
+            "provider_name": "anthropic",
+            "finish_reason": "stop",
+            "run_id": "run-1",
+            "state": "complete"
+        },
+        {
+            "parts": [
+                {
+                    "content": "<system-reminder>\nCurrent time: Thursday, 2026-12-17 22:11:30\n</system-reminder>",
+                    "timestamp": "2026-12-17T17:11:30.000000Z",
+                    "part_kind": "user-prompt"
+                },
+                {
+                    "content": [
+                        "Does the README example still match the assert docs? Screenshot attached.",
+                        {
+                            "data": "iVBORw0KGgo=",
+                            "media_type": "image/png",
+                            "kind": "binary",
+                            "__type__": "BinaryContent"
+                        }
+                    ],
+                    "timestamp": "2026-12-17T17:11:30.000000Z",
+                    "part_kind": "user-prompt"
+                }
+            ],
+            "instructions": null,
+            "kind": "request",
+            "timestamp": "2026-12-17T17:11:30.000000Z",
+            "run_id": "run-1"
+        },
+        {
+            "parts": [
+                {
+                    "tool_name": "web_search",
+                    "args": "{\"query\": \"node:assert strictEqual\"}",
+                    "tool_call_id": "srvtoolu_01",
+                    "id": null,
+                    "provider_name": "anthropic",
+                    "provider_details": null,
+                    "part_kind": "builtin-tool-call"
+                },
+                {
+                    "tool_name": "web_search",
+                    "content": [
+                        {
+                            "encrypted_content": "ZW5jcnlwdGVk",
+                            "page_age": null,
+                            "title": "Assert | Node.js documentation",
+                            "type": "web_search_result",
+                            "url": "https://nodejs.org/api/assert.html"
+                        }
+                    ],
+                    "tool_call_id": "srvtoolu_01",
+                    "metadata": null,
+                    "timestamp": "2026-12-17T17:11:36.000000Z",
+                    "provider_name": "anthropic",
+                    "provider_details": null,
+                    "part_kind": "builtin-tool-return"
+                },
+                {
+                    "content": "The README example matches: assert.strictEqual(add(2, 3), 5).",
+                    "id": null,
+                    "provider_name": null,
+                    "provider_details": null,
+                    "part_kind": "text"
+                }
+            ],
+            "usage": {
+                "input_tokens": 1200,
+                "output_tokens": 40
+            },
+            "model_name": "claude-opus-5",
+            "timestamp": "2026-12-17T17:11:40.000000Z",
+            "kind": "response",
+            "provider_name": "anthropic",
+            "finish_reason": "stop",
+            "run_id": "run-1",
+            "state": "complete"
+        }
+    ],
+    "deferred_results": null,
+    "usage": {
+        "input_tokens": 7200,
+        "output_tokens": 240,
+        "requests": 6,
+        "tool_calls": 4
+    },
+    "timestamp": 1797527400,
+    "initial_prompt": "Fix the failing test in src/add.js.",
+    "prompts": [
+        "Fix the failing test in src/add.js.",
+        "Does the README example still match the assert docs? Screenshot attached."
+    ],
+    "latest_result": "The README example matches: assert.strictEqual(add(2, 3), 5).",
+    "workspace_path": "/repo/demo",
+    "base_log_dir": "/home/dev/.rovo/sessions",
+    "is_subagent": false,
+    "subagent_tool_call_id": null
+}
