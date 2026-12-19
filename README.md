@@ -290,7 +290,8 @@ Rovo collection covers the Rovo CLI's `~/.rovo/sessions/` and the Rovo Dev CLI's
 `~/.rovodev/sessions/`, which it replaces. Moving to the Rovo CLI copies old sessions into
 the new store, so a session found in both is read once, from the copy written last.
 Subagent runs under a session's `subagents/` directory are not collected; the parent
-session records each delegation and its result.
+session records each delegation and its result. A session file that cannot be read, or is
+not in the shape backpass knows, is skipped with a warning that names it, on every scan.
 
 Association runs in four tiers:
 

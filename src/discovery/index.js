@@ -14,6 +14,7 @@ import { associate, passesStrict } from "./association.js";
 import { collectHosts, resolveHostList } from "./hosts.js";
 import { createControlPath } from "./remote/ssh.js";
 import { isSelfSession } from "./self.js";
+import { unrecognisedWarning } from "./adapters/shared.js";
 import { classifyInteraction, emptyInteractionSignals, hasInteractionSignals } from "../interaction.js";
 import { sinceCutoff } from "../config.js";
 import { emitProgress } from "../progress.js";
@@ -371,6 +372,7 @@ function discoverFiles(
   const candidates = adapter.enumerate({ cutoffMs, repo, config });
   const scanContext = adapter.createScanContext?.();
   const out = [];
+  const unrecognisedFiles = [];
 
   const hasCacheDependency = typeof adapter.cacheDependency === "function";
   for (const candidate of candidates) {
@@ -405,6 +407,12 @@ function discoverFiles(
       descriptor = cached.descriptor;
     } else {
       descriptor = adapter.classify(candidate, { repo, config, scanContext }) || null;
+      if (descriptor?.unrecognised) {
+        // Never cached, so the file is read again and reported on every scan until it changes.
+        stats.skipped += 1;
+        unrecognisedFiles.push({ path: candidate.path, reason: descriptor.unrecognised });
+        continue;
+      }
       const cacheEntry = { mtimeMs: candidate.mtimeMs, bytes: candidate.bytes, descriptor };
       if (hasCacheDependency) cacheEntry.cacheDependency = cacheDependency;
       cache.entries[cacheKey] = cacheEntry;
@@ -440,6 +448,7 @@ function discoverFiles(
     out.push(transcript);
   }
 
+  if (unrecognisedFiles.length) warn(`${adapter.name}: ${unrecognisedWarning(unrecognisedFiles)}`);
   return out;
 }
 

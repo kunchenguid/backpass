@@ -12,6 +12,7 @@ import * as hermes from "../adapters/hermes.js";
 import * as rovo from "../adapters/rovo.js";
 import * as cursorCli from "../adapters/cursor-cli.js";
 import * as cursorIde from "../adapters/cursor-ide.js";
+import { unrecognisedWarning } from "../adapters/shared.js";
 
 import { isSelfSession } from "../self.js";
 import { SELF_SESSION_SENTINEL } from "../../sentinel.js";
@@ -131,10 +132,15 @@ async function discoverHarness(adapter, { cutoffMs, includeOmp }) {
 
   const candidates = adapter.enumerate({ cutoffMs, config: { discovery: { includeOmp } } });
   const scanContext = adapter.createScanContext?.();
+  const unrecognisedFiles = [];
   for (const candidate of candidates) {
     if (cutoffMs && candidate.mtimeMs < cutoffMs) continue;
     stats.scanned += 1;
     const classified = adapter.classify(candidate, { scanContext });
+    if (classified?.unrecognised) {
+      unrecognisedFiles.push({ path: candidate.path, reason: classified.unrecognised });
+      continue;
+    }
     if (!classified) continue;
     stats.classified += 1;
     const merged = { ...candidate, ...classified };
@@ -161,6 +167,7 @@ async function discoverHarness(adapter, { cutoffMs, includeOmp }) {
     }
     out.push(descriptor);
   }
+  if (unrecognisedFiles.length) warnings.push(`${adapter.name}: ${unrecognisedWarning(unrecognisedFiles)}`);
   return { stats, descriptors: out, warnings };
 }
 

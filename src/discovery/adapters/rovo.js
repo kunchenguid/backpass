@@ -1,7 +1,7 @@
 import path from "node:path";
 
 import { emptyInteractionSignals } from "../../interaction.js";
-import { attachToolResults, home, listDirs, readJsonFile, statOrNull } from "./shared.js";
+import { attachToolResults, home, listDirs, readJsonFile, statOrNull, unrecognised } from "./shared.js";
 
 /**
  * Rovo: ~/.rovo/sessions/<session-uuid>/
@@ -18,6 +18,10 @@ import { attachToolResults, home, listDirs, readJsonFile, statOrNull } from "./s
  * context to requests as extra user-prompt parts (`<system-reminder>` blocks, "You have
  * used N iterations.", the user's top Jira projects); those are dropped so they never read
  * as something the user said.
+ *
+ * A session file that is there but cannot be read, or lacks `workspace_path` or
+ * `message_history`, is reported as unrecognised rather than skipped silently, so a change
+ * in Rovo's format is named in a warning instead of looking like a repo without Rovo history.
  *
  * The session records its workspace path but no git remote, so a deleted worktree can
  * only reach tier 3. Subagent runs are filed under `<session>/subagents/` and are not
@@ -51,8 +55,11 @@ export function enumerate() {
 export function classify(candidate) {
   const chatPath = candidate.chatPath || path.join(candidate.path, CONTEXT_FILE);
   const context = readJsonFile(chatPath);
-  const cwd = text(context?.workspace_path);
-  if (!cwd || !Array.isArray(context.message_history)) return null;
+  if (!context) return statOrNull(chatPath) ? unrecognised(`${CONTEXT_FILE} is unreadable or not valid JSON`) : null;
+  const cwd = text(context.workspace_path);
+  if (!cwd || !Array.isArray(context.message_history)) {
+    return unrecognised(`${CONTEXT_FILE} has no workspace_path or message_history`);
+  }
   const metadata = readJsonFile(path.join(candidate.path, "metadata.json"));
   return {
     id: text(context.id) || path.basename(candidate.path),
