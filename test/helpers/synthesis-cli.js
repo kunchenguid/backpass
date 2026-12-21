@@ -91,6 +91,12 @@ if (!promptFile) { log(); process.exit(2); }
 
 const prompt = fs.readFileSync(promptFile, "utf8");
 entry.prompt = prompt;
+if (prompt.includes("You are auditing one past agent session")) {
+  entry.turn = "analysis";
+  log();
+  process.stdout.write(JSON.stringify({ positive: [], negative: [], gaps: [] }) + "\\n");
+  process.exit(0);
+}
 entry.turn = prompt.includes("## Measured changes") ? "annotate" : "edit";
 log();
 

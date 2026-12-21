@@ -817,6 +817,9 @@ wins:
 | analysis  | medium | `gpt-5.6-luna` via pi, opencode, codex | `claude-sonnet-5` via claude | `grok-4.6` via pi, opencode, grok |
 | synthesis | high   | `gpt-5.6-sol` via pi, opencode, codex  | `claude-opus-5` via claude   | `grok-4.6` via pi, opencode, grok |
 
+When a full pass finds transcripts for existing memory, it selects the synthesis agent
+before spending any model calls on analysis. `backpass analyze` needs only an analysis agent.
+
 Each candidate is checked with a zero-token acpx probe (claude also uses `claude auth status`,
 because its adapter accepts sessions while logged out). Session creation may wait up to three
 minutes for a cold-starting adapter; the remaining probe operations retain their shorter
