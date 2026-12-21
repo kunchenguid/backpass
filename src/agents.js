@@ -510,7 +510,11 @@ export class AgentResolver {
       this.saveCache();
       warn(`${role}: ${pick.agent} (${pick.model}) ${VERDICT_LABELS[verdict] || verdict} mid-run; falling through`);
     }
-    if (this.picks[role] === pick) delete this.picks[role];
+    for (const [name, selected] of Object.entries(this.picks)) {
+      if (!selected.pinned && selected.agent === pick.agent && selected.ladderModel === pick.ladderModel) {
+        delete this.picks[name];
+      }
+    }
     return true;
   }
 
