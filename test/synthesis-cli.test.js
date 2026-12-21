@@ -139,6 +139,32 @@ const SPLIT_THE_COPY = { editFirst: { "AGENTS.md": { replace: [[POINTERS, SPLIT]
 const proposalOf = (dir) => readJson(path.join(dir, ".backpass", "proposal.json"));
 const stagedTree = (dir) => snapshotTree(path.join(dir, ".backpass", "synthesis"));
 
+test("a full pass with no synthesis agent spends no analysis turn, but analyze still works", () => {
+  const config = {
+    discovery: { since: "all", harnesses: ["claude"], minUserTurns: 1 },
+    analysis: { agent: "claude" },
+    ladders: { synthesis: [{ model: "unavailable", agents: ["pi"] }] },
+  };
+  const dir = makeCliRepo({ memory: MEMORY, sessions: 1, files: { ".backpassrc.json": JSON.stringify(config) } });
+  const full = runCli(dir, ["--force", "--json"], { script: {} });
+  assert.equal(full.status, 1, full.output);
+  assert.match(full.stderr, /no available agent for the synthesis pass/);
+  assert.match(full.stderr, /--synthesis-agent <agent> --synthesis-model <id>/);
+  assert.equal(full.calls().filter((call) => call.promptFile).length, 0, full.output);
+
+  const standalone = runCli(dir, ["analyze", "--force", "--json"]);
+  assert.equal(standalone.status, 0, standalone.output);
+  assert.equal(JSON.parse(standalone.stdout).summary.analyzed, 1);
+});
+
+test("a full pass with no transcripts skips agent selection", () => {
+  const dir = makeCliRepo({ memory: MEMORY, sessions: 0 });
+  const run = runCli(dir, ["--since", "all"], { script: {} });
+  assert.equal(run.status, 0, run.output);
+  assert.match(run.stdout, /No agent transcripts/);
+  assert.deepEqual(run.calls(), []);
+});
+
 test("a memory target reuses whole-surface evidence without staging the other memory file", () => {
   const other = "# Separate memory\n\n- Use the separate workflow.\n";
   const dir = makeCliRepo({ memory: MEMORY, files: { "CLAUDE.md": other } });
