@@ -351,7 +351,8 @@ Reclamation is best-effort: an unreadable, vanished during scanning, or non-dire
 
 For local models that struggle with large files, set `"analysis": { "rawTranscript": false }` in `.backpassrc.json`.
 This omits the raw path and read instructions, skips temporary SQLite transcript exports, and requires quotes to match the distilled trace.
-Switching modes causes reanalysis. This option leaves filesystem permissions unchanged.
+Switching modes causes reanalysis, and trace-only runs keep their gap sightings in a separate `.backpass/gap-ledger.trace-only.json`, so neither mode's history feeds or erases the other.
+This option leaves filesystem permissions unchanged.
 
 ### 3. Calculate loss - one cheap call per transcript
 
@@ -982,6 +983,7 @@ exclude (`.git/info/exclude`, written by `backpass init`) rather than the tracke
   agent-probe-cache.json which harnesses were available and logged in, and when
   rejections.json        edits you turned down, and the evidence behind them
   gap-ledger.json        durable gap sightings (see Aggregate gradients)
+  gap-ledger.trace-only.json  the same, for `analysis.rawTranscript: false` runs
   hosts/                 transcripts fetched from SSH hosts (mode 0700), pruned after 30 days unused
   raw/                   temporary session events (see Distill)
   apply/apply.html       the rendered review surface

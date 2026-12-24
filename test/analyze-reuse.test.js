@@ -50,10 +50,14 @@ if (argv.includes("config") && argv.includes("show")) {
   process.exit(0);
 }
 if (argv.includes("--file")) {
+  // A trace-only prompt gets the same answer minus the gap, so a gap that still
+  // corroborates in that mode can only have leaked in from default-mode history.
+  const prompt = require("node:fs").readFileSync(argv[argv.indexOf("--file") + 1], "utf8");
+  const traceOnly = prompt.includes("Use only the distilled trace");
   process.stdout.write(JSON.stringify({
     positive: [{ instruction: "AG-001", moment: "start", effect: "followed it", quote: "Ran make build as instructed." }],
     negative: [],
-    gaps: [{ mistake: "skipped lint", proposedInstruction: "Always run lint before pushing.", recurrenceRisk: "high", quote: "Now run the tests too." }],
+    gaps: traceOnly ? [] : [{ mistake: "skipped lint", proposedInstruction: "Always run lint before pushing.", recurrenceRisk: "high", quote: "Now run the tests too." }],
   }) + "\\n");
   process.exit(0);
 }
@@ -181,6 +185,45 @@ test("trace-only analysis omits raw transcript access and separates cached evide
   assert.equal(runAnalyze(dir, home).summary.cached, 1);
   fs.writeFileSync(path.join(dir, ".backpassrc.json"), "{}");
   assert.equal(runAnalyze(dir, home).summary.analyzed, 1);
+});
+
+test("trace-only runs keep a separate gap ledger and leave the default history intact", async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "backpass-trace-ledger-home-"));
+  const dir = initRepo(MEMORY);
+  writeSession(home, "session-a", dir);
+  writeSession(home, "session-b", dir);
+  const promptDir = path.join(dir, ".backpass", "prompts");
+  const prompts = () => fs.readdirSync(promptDir).map((file) => fs.readFileSync(path.join(promptDir, file), "utf8"));
+  const state = new State(dir).ensure();
+  const resolved = resolveMemoryFiles(dir, ["AGENTS.md", "CLAUDE.md"]);
+  const fold = (rawTranscript) => {
+    const transcripts = [...new Map(state.listEvidence().map((e) => [e.transcript.identity, e.transcript])).values()];
+    const config = { state, minGapEvidence: 2, gapLedgerMaxAge: "90d", analysis: { rawTranscript } };
+    return foldForRun({ config }, resolved.primary, resolved.hash, [], transcripts);
+  };
+
+  assert.equal(runAnalyze(dir, home).summary.analyzed, 2);
+  const corroborated = await fold(undefined);
+  assert.equal(corroborated.gaps.length, 1, "two default sessions corroborate the gap");
+  const defaultLedger = state.readGapLedger();
+  assert.equal(Object.keys(defaultLedger.entries).length, 1);
+
+  fs.writeFileSync(path.join(dir, ".backpassrc.json"), JSON.stringify({ analysis: { rawTranscript: false } }));
+  assert.equal(runAnalyze(dir, home).summary.analyzed, 2);
+  for (const prompt of prompts()) {
+    assert.match(prompt, /Use only the distilled trace/);
+    assert.doesNotMatch(prompt, /Always run lint before pushing/, "default-mode gaps stay out of the open-gap index");
+  }
+  const traceOnly = await fold(false);
+  assert.equal(traceOnly.gaps.length, 0, "no trace-only session reported the gap");
+  assert.deepEqual(state.readGapLedger(false).entries, {});
+
+  fs.writeFileSync(path.join(dir, ".backpassrc.json"), "{}");
+  assert.deepEqual(state.readGapLedger(), defaultLedger, "the trace-only run left the default ledger untouched");
+  assert.equal(runAnalyze(dir, home).summary.analyzed, 2);
+  for (const prompt of prompts())
+    assert.match(prompt, /Always run lint before pushing/, "default history is offered again");
+  assert.equal((await fold(undefined)).gaps.length, 1);
 });
 
 test("the first analysis performs work, an unchanged second reuses it, and --force reanalyzes anyway", () => {

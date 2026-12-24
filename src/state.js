@@ -62,6 +62,8 @@ function scrubGapLedger(ledger) {
  *                          (hunk key always; add/rewrite/remove also remember gap and
  *                          instruction identities so a reworded proposal stays suppressed)
  *   gap-ledger.json        gap observations by gap and session, accumulated across runs (src/gap-ledger.js)
+ *   gap-ledger.trace-only.json the same for `analysis.rawTranscript: false` runs, kept apart so
+ *                          sightings quoted from raw-only text never corroborate a trace-only run
  *   agent-probe-cache.json TTL'd availability/auth verdicts per agent|model (src/agents.js)
  *   prompts/               the exact prompts of the last run, one file per model turn
  *   raw/                   a SQLite-store session's events while its analysis call runs (src/analyze.js)
@@ -84,6 +86,7 @@ export class State {
     this.proposalPath = path.join(this.root, "proposal.json");
     this.rejectionsPath = path.join(this.root, "rejections.json");
     this.gapLedgerPath = path.join(this.root, "gap-ledger.json");
+    this.traceOnlyGapLedgerPath = path.join(this.root, "gap-ledger.trace-only.json");
     this.probeCachePath = path.join(this.root, "agent-probe-cache.json");
   }
 
@@ -241,16 +244,24 @@ export class State {
     this.writeJsonFile(this.rejectionsPath, rejections);
   }
 
-  /** Fail-soft: a missing or corrupt ledger starts empty and is rebuilt from this run's evidence. */
-  readGapLedger() {
-    const value = this.readJsonFile(this.gapLedgerPath, null);
+  /**
+   * Fail-soft: a missing or corrupt ledger starts empty and is rebuilt from this run's evidence.
+   * Trace-only runs (`rawTranscript === false`) read and write their own ledger, like their
+   * evidence keys (`evidenceKey`); neither mode's history is migrated into or erased by the other.
+   */
+  gapLedgerPathFor(rawTranscript = true) {
+    return rawTranscript === false ? this.traceOnlyGapLedgerPath : this.gapLedgerPath;
+  }
+
+  readGapLedger(rawTranscript = true) {
+    const value = this.readJsonFile(this.gapLedgerPathFor(rawTranscript), null);
     return value && value.version === 1 && value.entries && typeof value.entries === "object"
       ? scrubGapLedger(value)
       : { version: 1, entries: {} };
   }
 
-  writeGapLedger(ledger) {
-    this.writeJsonFile(this.gapLedgerPath, ledger);
+  writeGapLedger(ledger, rawTranscript = true) {
+    this.writeJsonFile(this.gapLedgerPathFor(rawTranscript), ledger);
   }
 
   readProbeCache() {

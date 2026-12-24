@@ -544,7 +544,7 @@ export async function analyzeTranscripts({
   // gap id instead of coining a paraphrase of it (`matchesGap` in the reply schema), and
   // the skill index, so a mistake an existing skill's content covers is reported as a
   // failed trigger (`coveredBySkill`) instead of a brand-new gap.
-  const openGapIndex = renderOpenGapIndex(state.readGapLedger(), memoryFile.path);
+  const openGapIndex = renderOpenGapIndex(state.readGapLedger(config.analysis?.rawTranscript), memoryFile.path);
   const skillIndex = renderSkillIndexForAnalysis(
     modelCwd && path.resolve(modelCwd) !== path.resolve(repo.root)
       ? skills.map((skill) => ({
