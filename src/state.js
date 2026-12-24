@@ -288,15 +288,19 @@ function migrateEvidenceRecord(record, transcript, identity) {
   };
 }
 
+// Keep the existing cache for default runs. Trace-only evidence requires every quote
+// to match the distilled trace, so it must not share an index with raw-enabled runs.
 export const ANALYSIS_INDEX_VERSION = 5;
+const TRACE_ONLY_INDEX_VERSION = `${ANALYSIS_INDEX_VERSION}:trace-only-v1`;
 
 /**
  * Cache key for a transcript's analysis: its content signature, the memory-surface hash,
  * and the analysis index version. Changing any of them invalidates the evidence.
  */
-export function evidenceKey(transcript, memoryHash) {
+export function evidenceKey(transcript, memoryHash, rawTranscript = true) {
+  const version = rawTranscript ? ANALYSIS_INDEX_VERSION : TRACE_ONLY_INDEX_VERSION;
   const content = transcript.contentSignature || `${transcript.mtimeMs}:${transcript.bytes}`;
-  return `${transcriptIdentity(transcript)}:${content}:${memoryHash}:analysis-index-v${ANALYSIS_INDEX_VERSION}`;
+  return `${transcriptIdentity(transcript)}:${content}:${memoryHash}:analysis-index-v${version}`;
 }
 
 /**
@@ -306,10 +310,10 @@ export function evidenceKey(transcript, memoryHash) {
  * When supplied, `memoryPath` also scopes reuse to the instruction index analyzed;
  * separate memory targets share a surface hash but have different instruction IDs.
  */
-export function isEvidenceFresh(evidence, transcript, memoryHash, memoryPath = null) {
+export function isEvidenceFresh(evidence, transcript, memoryHash, memoryPath = null, rawTranscript = true) {
   if (!evidence || evidence.status !== "ok") return false;
   if (memoryPath !== null && evidence.memoryPath !== memoryPath) return false;
-  return evidence.key === evidenceKey(transcript, memoryHash);
+  return evidence.key === evidenceKey(transcript, memoryHash, rawTranscript);
 }
 
 /** Optional reject-reason tokens the apply surface may attach. Unknown tokens are dropped. */

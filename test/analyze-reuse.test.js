@@ -163,6 +163,26 @@ test("standalone apikey credentials never reach the cached analysis prompt", () 
   assert.equal(prompt.match(/\[redacted:API_KEY\]=\[redacted\]/g)?.length, assignments.length);
 });
 
+test("trace-only analysis omits raw transcript access and separates cached evidence", () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "backpass-trace-home-"));
+  const dir = initRepo(MEMORY);
+  const raw = writeSession(home, "session-a", dir);
+  const promptDir = path.join(dir, ".backpass", "prompts");
+  const readPrompt = () => fs.readFileSync(path.join(promptDir, fs.readdirSync(promptDir)[0]), "utf8");
+
+  assert.equal(runAnalyze(dir, home).summary.analyzed, 1);
+  assert.match(readPrompt(), /raw transcript: /);
+  fs.writeFileSync(path.join(dir, ".backpassrc.json"), JSON.stringify({ analysis: { rawTranscript: false } }));
+  assert.equal(runAnalyze(dir, home).summary.analyzed, 1);
+  assert.ok(!readPrompt().includes(raw));
+  assert.match(readPrompt(), /Use only the distilled trace/);
+  assert.doesNotMatch(readPrompt(), /raw transcript: |open the raw transcript/i);
+  assert.match(readPrompt(), /Ran make build as instructed/);
+  assert.equal(runAnalyze(dir, home).summary.cached, 1);
+  fs.writeFileSync(path.join(dir, ".backpassrc.json"), "{}");
+  assert.equal(runAnalyze(dir, home).summary.analyzed, 1);
+});
+
 test("the first analysis performs work, an unchanged second reuses it, and --force reanalyzes anyway", () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "backpass-reuse-home-"));
   const dir = initRepo(MEMORY);

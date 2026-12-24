@@ -72,7 +72,7 @@ export async function foldForRun(ctx, memoryFile, memoryHash, skills = [], trans
       record.memoryHash !== memoryHash ||
       (record.transcript?.interaction !== INTERACTIVE && record.transcript?.interaction !== NON_INTERACTIVE) ||
       !currentTranscript ||
-      !isEvidenceFresh(record, currentTranscript, memoryHash, memoryFile.path)
+      !isEvidenceFresh(record, currentTranscript, memoryHash, memoryFile.path, ctx.config.analysis?.rawTranscript)
     ) {
       continue;
     }
