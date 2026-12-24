@@ -8,7 +8,7 @@ import { estimateTokens } from "./tokens.js";
  * The point is cheap-first analysis. Raw transcripts on this machine run to megabytes,
  * almost all of it tool-call noise. Distillation keeps what carries the loss signal -
  * what the human asked, what the agent said, and a one-line shape of each tool call -
- * and drops the rest. The trace ends with the raw transcript path so the analysis agent
+ * and drops the rest. By default the trace ends with the raw transcript path so the analysis agent
  * can open the original when (and only when) a claim needs it.
  *
  * Adapters produce a normalized event stream; everything below is shared.
@@ -139,15 +139,18 @@ export function distill(events, meta, options = {}) {
     .filter((l) => l !== null)
     .join("\n");
 
-  const footer = [
-    "",
-    "---",
-    `raw transcript: ${meta.rawPath}`,
-    "Tool calls above are one-line summaries and tool output is truncated. Open the raw",
-    "transcript only if a specific claim needs the full text.",
-  ].join("\n");
+  const rawTranscript = options.rawTranscript !== false;
+  const footer = rawTranscript
+    ? [
+        "",
+        "---",
+        `raw transcript: ${meta.rawPath}`,
+        "Tool calls above are one-line summaries and tool output is truncated. Open the raw",
+        "transcript only if a specific claim needs the full text.",
+      ].join("\n")
+    : "";
 
-  const { body, elided } = capTrace(lines.join("\n").trim(), maxTraceTokens);
+  const { body, elided } = capTrace(lines.join("\n").trim(), maxTraceTokens, rawTranscript);
   const trace = `${header}\n${body}\n${footer}\n`;
 
   return {
@@ -164,19 +167,21 @@ export function distill(events, meta, options = {}) {
 
 /**
  * Long sessions still blow past what a cheap analysis pass should read. Keep the head
- * (the task as stated) and the tail (how it actually ended) and elide the middle - the
- * raw transcript path in the footer remains the escape hatch for anything in between.
+ * (the task as stated) and the tail (how it actually ended) and elide the middle. When raw
+ * access is enabled, the raw transcript path in the footer remains the escape hatch for
+ * anything in between; trace-only analysis drops the hint along with the footer.
  */
-function capTrace(body, maxTraceTokens) {
+function capTrace(body, maxTraceTokens, rawTranscript) {
   if (estimateTokens(body) <= maxTraceTokens) return { body, elided: false };
   const budgetChars = maxTraceTokens * 4;
   const headChars = Math.floor(budgetChars * 0.45);
   const tailChars = Math.floor(budgetChars * 0.45);
   const head = body.slice(0, headChars);
   const tail = body.slice(-tailChars);
+  const hint = rawTranscript ? ". Open the raw transcript below if a claim needs it" : "";
   const droppedTokens = estimateTokens(body) - estimateTokens(head) - estimateTokens(tail);
   return {
-    body: `${head}\n\n[... middle of session elided: ~${droppedTokens} tokens. Open the raw transcript below if a claim needs it ...]\n\n${tail}`,
+    body: `${head}\n\n[... middle of session elided: ~${droppedTokens} tokens${hint} ...]\n\n${tail}`,
     elided: true,
   };
 }

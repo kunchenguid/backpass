@@ -342,12 +342,17 @@ deterministically: user and assistant turns verbatim, each tool call collapsed t
 (`tool: Bash "npm test" -> 1 failing`), tool output truncated, injected harness scaffolding
 dropped, secrets redacted. Typical reduction is **96-99%**.
 
-The distilled trace ends with the path to the raw transcript, so the analysis agent can open the original when - and only when - a specific claim needs it.
+By default, the distilled trace ends with the path to the raw transcript, so the analysis agent can open the original when - and only when - a specific claim needs it.
 For a session in a local SQLite store (opencode, hermes, Cursor CLI, Cursor IDE), the analysis call names a file of that session's normalized events instead of the store, which may contain other sessions or require queries against an undocumented schema.
 The file is written with mode `0600` under `raw/` in the active [state directory](#state), only for non-trivial sessions, and removed when the call finishes or during catchable process exits, including SIGINT or SIGTERM.
 While the call runs, backpass renews the file's modification time every minute; reclamation waits for 24 hours without renewal to tolerate hours of clock skew between hosts sharing a state directory.
 Files left by an uncatchable exit such as SIGKILL become eligible for cleanup after a day, and the next analysis run removes them from the root and nested state directories; PIDs play no part, since they cannot establish ownership or liveness across hosts or PID namespaces.
 Reclamation is best-effort: an unreadable, vanished during scanning, or non-directory `nested/` or `raw/` entry is skipped with one warning, without aborting analysis.
+
+For local models that struggle with large files, set `"analysis": { "rawTranscript": false }` in `.backpassrc.json`.
+This omits the raw path and read instructions, skips temporary SQLite transcript exports, and requires quotes to match the distilled trace.
+Switching modes causes reanalysis, and trace-only runs keep their gap sightings in a separate `.backpass/gap-ledger.trace-only.json`, so neither mode's history feeds or erases the other.
+This option leaves filesystem permissions unchanged.
 
 ### 3. Calculate loss - one cheap call per transcript
 
@@ -386,8 +391,8 @@ coining a paraphrase of it.
 items are discarded - the single most important defence against a model confabulating
 influence - and so are quotes that do not actually appear in the distilled trace they claim
 to come from, compared whitespace-folded so the trace's line wrapping never rejects a real
-quote. A paraphrase is a claim without evidence. The check is skipped only when the analysis
-reports `usedRawTranscript`, because then the quote may legitimately come from text the
+quote. A paraphrase is a claim without evidence. The check is skipped only when raw access is enabled
+and the analysis reports `usedRawTranscript`, because the quote may then come from text the
 distiller truncated or elided. Whatever the model returns is redacted again before it is
 stored - quotes included - so a secret the analysis agent saw in that raw transcript never
 lands in `.backpass/` through the evidence. When a run discards quotes this way it says so on stderr:
@@ -978,6 +983,7 @@ exclude (`.git/info/exclude`, written by `backpass init`) rather than the tracke
   agent-probe-cache.json which harnesses were available and logged in, and when
   rejections.json        edits you turned down, and the evidence behind them
   gap-ledger.json        durable gap sightings (see Aggregate gradients)
+  gap-ledger.trace-only.json  the same, for `analysis.rawTranscript: false` runs
   hosts/                 transcripts fetched from SSH hosts (mode 0700), pruned after 30 days unused
   raw/                   temporary session events (see Distill)
   apply/apply.html       the rendered review surface

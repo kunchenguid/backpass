@@ -45,6 +45,19 @@ if (argv.includes("config") && argv.includes("show")) {
 }
 if (argv.includes("--file")) {
   const prompt = fs.readFileSync(argv[argv.indexOf("--file") + 1], "utf8");
+  if (process.env.RAW_TEST_TRACE_ONLY) {
+    const dir = process.env.RAW_TEST_TRACE_ONLY;
+    fs.writeFileSync(${JSON.stringify(seenLog)}, JSON.stringify({
+      files: fs.existsSync(dir) ? fs.readdirSync(dir) : [],
+      hasFooter: /^raw transcript:/m.test(prompt),
+    }));
+    process.stdout.write(JSON.stringify({
+      usedRawTranscript: true,
+      positive: [{ instruction: "AG-001", quote: "This text never appeared in the session." }],
+      negative: [], gaps: [],
+    }));
+    process.exit(0);
+  }
   const rawPath = /^raw transcript: (.+)$/m.exec(prompt)[1];
   const seen = { rawPath, exists: fs.existsSync(rawPath), mode: fs.statSync(rawPath).mode & 0o777, lines: [] };
   if (seen.exists) seen.lines = fs.readFileSync(rawPath, "utf8").trim().split("\\n").map((line) => JSON.parse(line));
@@ -178,6 +191,17 @@ function analyze(dir, home, env = {}, extraArgs = []) {
     },
   );
 }
+
+test("trace-only analysis skips SQLite exports and checks a claimed raw quote", () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "backpass-sqlite-trace-home-"));
+  const dir = initRepo();
+  writeStore(home, dir);
+  fs.writeFileSync(path.join(dir, ".backpassrc.json"), JSON.stringify({ analysis: { rawTranscript: false } }));
+  const result = analyze(dir, home, { RAW_TEST_TRACE_ONLY: path.join(dir, ".backpass", "raw") });
+  assert.equal(result.status, 0, `${result.stdout}${result.stderr}`);
+  assert.deepEqual(JSON.parse(fs.readFileSync(seenLog, "utf8")), { files: [], hasFooter: false });
+  assert.equal(JSON.parse(result.stdout).summary.quotesNotInTrace, 1);
+});
 
 test("a SQLite session's escape hatch is a file of its own events, removed after the call", () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "backpass-sqlite-raw-home-"));

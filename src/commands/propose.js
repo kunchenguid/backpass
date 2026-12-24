@@ -72,7 +72,7 @@ export async function foldForRun(ctx, memoryFile, memoryHash, skills = [], trans
       record.memoryHash !== memoryHash ||
       (record.transcript?.interaction !== INTERACTIVE && record.transcript?.interaction !== NON_INTERACTIVE) ||
       !currentTranscript ||
-      !isEvidenceFresh(record, currentTranscript, memoryHash, memoryFile.path)
+      !isEvidenceFresh(record, currentTranscript, memoryHash, memoryFile.path, ctx.config.analysis?.rawTranscript)
     ) {
       continue;
     }
@@ -88,7 +88,7 @@ export async function foldForRun(ctx, memoryFile, memoryHash, skills = [], trans
     relevant.push({ ...record, transcript });
   }
 
-  const ledger = state.readGapLedger();
+  const ledger = state.readGapLedger(ctx.config.analysis?.rawTranscript);
   normalizeGapLedgerSessions(ledger, transcripts, { legacyIds });
   recordGapObservations(ledger, relevant, { skills, legacyIds, transcripts });
   // Consolidate after recording, so the pass sees this run's sightings too: two
@@ -105,7 +105,7 @@ export async function foldForRun(ctx, memoryFile, memoryHash, skills = [], trans
     modelCwd: ctx.scope?.modelCwd || ctx.repo?.root,
   });
   pruneGapLedger(ledger, { memoryFile, memoryPath: memoryFile.path, skills, maxAge: gapLedgerMaxAge });
-  state.writeGapLedger(ledger);
+  state.writeGapLedger(ledger, ctx.config.analysis?.rawTranscript);
 
   const gapObservations = ledgerGapObservations(ledger, memoryFile.path, skills)
     .map((observation) => ({

@@ -31,10 +31,7 @@ omit `matchesGap`.
 
 ## The distilled session trace
 
-Tool calls are one-line summaries and tool output is truncated. The raw transcript path
-is at the end of the trace: open it ONLY if a specific claim you want to make cannot be
-verified from the distilled trace. Reading it is allowed but costs time, so do not do it
-by default. Set `usedRawTranscript` accordingly.
+Tool calls are one-line summaries and tool output is truncated. {{RAW_ACCESS}}
 
 {{TRACE}}
 

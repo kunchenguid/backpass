@@ -84,6 +84,26 @@ test("a very long session is elided in the middle rather than truncated at the e
   assert.ok(trace.includes("reply number 399"), "how it ended must survive");
 });
 
+test("trace-only analysis keeps elisions without inviting a raw read", () => {
+  const events = Array.from({ length: 60 }, () => ({ kind: "message", role: "user", text: "padding ".repeat(100) }));
+  const { trace, stats } = distill(events, META, { maxTraceTokens: 3000, rawTranscript: false });
+  assert.equal(stats.elided, true);
+  assert.match(trace, /middle of session elided/);
+  assert.doesNotMatch(trace, /raw transcript/i);
+  assert.ok(!trace.includes(META.rawPath));
+});
+
+test("a claimed raw read cannot bypass trace-only quote verification", () => {
+  const clean = sanitizeEvidence(
+    { positive: [{ instruction: "AG-001", quote: "text the distiller elided" }], usedRawTranscript: true },
+    null,
+    "nothing here matches",
+    false,
+  );
+  assert.deepEqual(clean.positive, []);
+  assert.equal(clean.quotesNotInTrace, 1);
+});
+
 test("obvious secrets are redacted before a trace reaches any model", () => {
   assert.match(redact("export GITHUB_TOKEN=ghp_abcdefghijklmnopqrstuvwxyz0123"), /\[redacted:GITHUB_TOKEN\]/);
   assert.match(redact("key sk-ant-api03-abcdefghijklmnopqrstuvwxyz"), /\[redacted:ANTHROPIC_KEY\]/);
