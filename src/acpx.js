@@ -624,6 +624,9 @@ export async function openSession({
   createTimeoutMs = SESSION_CREATE_TIMEOUT_MS,
   verifyTimeoutMs = VERIFY_CONFIG_TIMEOUT_MS,
 }) {
+  // acpx records the physical cwd at session creation but looks up prompts by the
+  // literal --cwd. Resolve the staging path once when .backpass is a symlink.
+  if (writeAccess && cwd) cwd = fs.realpathSync(cwd);
   const invocation = prepareHarnessInvocation({ agent, model, effort, writeAccess });
   const notes = [...invocation.notes];
   const acpxAgentArgs = invocationAgentArgs(invocation, agent);
