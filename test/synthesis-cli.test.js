@@ -139,6 +139,28 @@ const SPLIT_THE_COPY = { editFirst: { "AGENTS.md": { replace: [[POINTERS, SPLIT]
 const proposalOf = (dir) => readJson(path.join(dir, ".backpass", "proposal.json"));
 const stagedTree = (dir) => snapshotTree(path.join(dir, ".backpass", "synthesis"));
 
+test("propose uses the same physical session directory through a symlinked .backpass", () => {
+  const dir = makeCliRepo({ memory: MEMORY });
+  const state = path.join(dir, ".backpass");
+  const shared = fs.mkdtempSync(path.join(os.tmpdir(), "backpass-shared-"));
+  const target = path.join(shared, ".backpass");
+  fs.renameSync(state, target);
+  fs.symlinkSync(target, state, "junction");
+
+  const run = runCli(dir, ["propose", ...PIN], {
+    script: { edit: EDIT_TURN, annotations: [{ reply: COALESCED_ANSWER }] },
+  });
+
+  assert.equal(run.status, 0, run.output);
+  const calls = run.calls().filter((c) => c.argv.includes("sessions") || c.session);
+  assert.equal(run.sessionsOpened(), 1);
+  assert.equal(run.editTurns(), 1);
+  assert.equal(run.annotateTurns(), 1);
+  const staging = fs.realpathSync(path.join(state, "synthesis"));
+  for (const call of calls) assert.equal(call.cwd, staging);
+  assert.equal(fs.readFileSync(path.join(dir, "AGENTS.md"), "utf8"), MEMORY);
+});
+
 test("a memory target reuses whole-surface evidence without staging the other memory file", () => {
   const other = "# Separate memory\n\n- Use the separate workflow.\n";
   const dir = makeCliRepo({ memory: MEMORY, files: { "CLAUDE.md": other } });

@@ -877,6 +877,22 @@ test("a grok session prompt sends the prompt subcommand before -s", async () => 
   assert.ok(promptAt < sessionAt, "acpx --agent rejects -s unless it follows the prompt subcommand");
 });
 
+test("a read-only session through a symlinked cwd creates and prompts at the physical path", async () => {
+  resetLogsAndSettings();
+  const link = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "backpass-harness-link-")), "state");
+  fs.symlinkSync(workDir, link, "junction");
+  const session = await openSession({ agent: "pi", sessionName: "bp-pi-link", cwd: link });
+  await session.prompt({ promptFile, timeoutSeconds: 5 });
+  await session.close();
+
+  const calls = acpxCalls();
+  const created = calls.find((c) => c.argv.includes("sessions") && c.argv.includes("new"));
+  const prompted = calls.find((c) => c.argv.includes("--file") && !c.argv.includes("exec"));
+  assert.ok(created && prompted);
+  assert.equal(created.cwd, workDir);
+  assert.equal(prompted.argv[prompted.argv.indexOf("--cwd") + 1], workDir);
+});
+
 test("a built-in session prompt keeps the implicit form without a prompt subcommand", async () => {
   resetLogsAndSettings();
   const session = await openSession({
