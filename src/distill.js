@@ -167,8 +167,9 @@ export function distill(events, meta, options = {}) {
 
 /**
  * Long sessions still blow past what a cheap analysis pass should read. Keep the head
- * (the task as stated) and the tail (how it actually ended) and elide the middle - the
- * raw transcript path in the footer remains the escape hatch for anything in between.
+ * (the task as stated) and the tail (how it actually ended) and elide the middle. When raw
+ * access is enabled, the raw transcript path in the footer remains the escape hatch for
+ * anything in between; trace-only analysis drops the hint along with the footer.
  */
 function capTrace(body, maxTraceTokens, rawTranscript) {
   if (estimateTokens(body) <= maxTraceTokens) return { body, elided: false };

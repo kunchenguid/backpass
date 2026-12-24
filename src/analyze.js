@@ -168,8 +168,9 @@ function foldSpace(text) {
  * the trace is a paraphrase, and a paraphrase is a claim without evidence. When the model
  * reports `usedRawTranscript`, the quote may come from text the distiller truncated or
  * elided, so the substring check is skipped rather than punishing the honest path. Trace-only
- * analysis always checks the quote. Otherwise only the literal boolean opts out: a model that answers `"false"` must still anchor its
- * quotes, or a stringly-typed reply would disable the check it is meant to fail.
+ * analysis always checks the quote. Otherwise only the literal boolean opts out: a model
+ * that answers `"false"` must still anchor its quotes, or a stringly-typed reply would
+ * disable the check it is meant to fail.
  *
  * `quotesNotInTrace` counts what the trace check rejected, so a run whose analysis model
  * paraphrases everything reads as that rather than as a clean repo.

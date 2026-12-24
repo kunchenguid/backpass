@@ -347,11 +347,11 @@ For a session in a local SQLite store (opencode, hermes, Cursor CLI, Cursor IDE)
 The file is written with mode `0600` under `raw/` in the active [state directory](#state), only for non-trivial sessions, and removed when the call finishes or during catchable process exits, including SIGINT or SIGTERM.
 While the call runs, backpass renews the file's modification time every minute; reclamation waits for 24 hours without renewal to tolerate hours of clock skew between hosts sharing a state directory.
 Files left by an uncatchable exit such as SIGKILL become eligible for cleanup after a day, and the next analysis run removes them from the root and nested state directories; PIDs play no part, since they cannot establish ownership or liveness across hosts or PID namespaces.
+Reclamation is best-effort: an unreadable, vanished during scanning, or non-directory `nested/` or `raw/` entry is skipped with one warning, without aborting analysis.
 
 For local models that struggle with large files, set `"analysis": { "rawTranscript": false }` in `.backpassrc.json`.
 This omits the raw path and read instructions, skips temporary SQLite transcript exports, and requires quotes to match the distilled trace.
 Switching modes causes reanalysis. This option leaves filesystem permissions unchanged.
-Reclamation is best-effort: an unreadable, vanished during scanning, or non-directory `nested/` or `raw/` entry is skipped with one warning, without aborting analysis.
 
 ### 3. Calculate loss - one cheap call per transcript
 
