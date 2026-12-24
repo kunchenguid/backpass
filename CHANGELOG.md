@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.48](https://github.com/kunchenguid/backpass/compare/backpass-v0.1.47...backpass-v0.1.48) (2026-12-24)
+
+
+### Bug Fixes
+
+* **acpx:** resolve symlinked session cwd before creating and prompting acpx sessions ([#265](https://github.com/kunchenguid/backpass/issues/265)) ([edf9891](https://github.com/kunchenguid/backpass/commit/edf9891a9129fa0eb90b5ce22299bba321ee391e))
+
 ## [0.1.47](https://github.com/kunchenguid/backpass/compare/backpass-v0.1.46...backpass-v0.1.47) (2026-12-06)
 
 
