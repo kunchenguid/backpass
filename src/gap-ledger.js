@@ -205,7 +205,7 @@ export function resolveGapObservationObserver(observation, observersByNative) {
 function isOrdinaryNative(transcript, sessionIdentity) {
   return (
     !transcript.parentSessionId &&
-    !(transcript.harness === "pi" && transcript.interactionSignals?.source === "subagent") &&
+    transcript.interactionSignals?.source !== "subagent" &&
     (transcript.identity || transcript.id) === sessionIdentity
   );
 }

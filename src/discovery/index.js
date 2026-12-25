@@ -279,9 +279,8 @@ function dropCrossHostDuplicates(transcripts) {
       const host = transcript.host || "local";
       drops.set(host, (drops.get(host) || 0) + 1);
       if (
-        (transcript.parentSessionId ||
-          (transcript.harness === "pi" && transcript.interactionSignals.source === "subagent")) &&
-        (previous.parentSessionId || (previous.harness === "pi" && previous.interactionSignals.source === "subagent"))
+        (transcript.parentSessionId || transcript.interactionSignals.source === "subagent") &&
+        (previous.parentSessionId || previous.interactionSignals.source === "subagent")
       ) {
         aliasObserver(transcript.corroborationIdentity, previous.corroborationIdentity);
         const observerKey = `${transcript.harness}\n${transcript.corroborationNativeId}`;

@@ -8,6 +8,7 @@ import { pathToFileURL } from "node:url";
 
 import * as agy from "../src/discovery/adapters/agy.js";
 import { discoverTranscripts } from "../src/discovery/index.js";
+import { INTERACTIVE, NON_INTERACTIVE } from "../src/interaction.js";
 import { SELF_SESSION_SENTINEL } from "../src/sentinel.js";
 import { State } from "../src/state.js";
 
@@ -170,6 +171,39 @@ test("agy adapter handles missing store cleanly and fails soft on drifted schema
     });
     assert.equal(result.transcripts.length, 0);
     assert.match(String(result.perHarness.agy.error), /conversation_summaries/);
+  });
+});
+
+test("agy depth-only subagent without a recorded parent is non-interactive", async () => {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "backpass-agy-depth-")));
+  const repoDir = path.join(dir, "repo");
+  fs.mkdirSync(repoDir, { recursive: true });
+  const store = path.join(dir, "agy");
+  const repoUri = JSON.stringify([pathToFileURL(repoDir).href]);
+
+  writeAgyStore(
+    store,
+    [
+      { id: "plain-session", workspaceUris: repoUri },
+      { id: "depth-only-child", workspaceUris: repoUri, nestingDepth: 2 },
+    ],
+    { "plain-session": FIXTURE_JSONL, "depth-only-child": FIXTURE_JSONL },
+  );
+
+  await withAgyEnv({ ANTIGRAVITY_APP_DATA_DIR: store }, async () => {
+    const state = new State(path.join(repoDir, ".backpass"));
+    const { transcripts } = await discoverTranscripts({
+      repo: { root: repoDir, realRoot: repoDir, remotes: [], worktrees: [repoDir] },
+      config: { state, discovery: { since: "all", harnesses: ["agy"], worktreeGlobs: [], hosts: [] } },
+    });
+    const byId = new Map(transcripts.map((transcript) => [transcript.nativeId, transcript]));
+    const plain = byId.get("plain-session");
+    const child = byId.get("depth-only-child");
+    assert.ok(plain && child);
+    assert.equal(plain.interaction, INTERACTIVE);
+    assert.equal(child.parentSessionId, undefined, "no recorded parent means no ancestry link");
+    assert.equal(child.interactionSignals.source, "subagent");
+    assert.equal(child.interaction, NON_INTERACTIVE);
   });
 });
 
