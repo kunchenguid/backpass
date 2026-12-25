@@ -1,0 +1,270 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { pathToFileURL } from "node:url";
+
+import * as agy from "../src/discovery/adapters/agy.js";
+import { discoverTranscripts } from "../src/discovery/index.js";
+import { SELF_SESSION_SENTINEL } from "../src/sentinel.js";
+import { State } from "../src/state.js";
+
+const FIXTURE_JSONL = fs.readFileSync(new URL("./fixtures/agy-session.jsonl", import.meta.url), "utf8");
+
+function withAgyEnv(overrides, fn) {
+  const keys = ["ANTIGRAVITY_APP_DATA_DIR", "ANTIGRAVITY_CONVERSATION_ID", "ANTIGRAVITY_ROOT_CONVERSATION_ID"];
+  const prev = Object.fromEntries(keys.map((k) => [k, process.env[k]]));
+  for (const k of keys) {
+    if (overrides[k] === undefined) delete process.env[k];
+    else process.env[k] = overrides[k];
+  }
+  return Promise.resolve()
+    .then(fn)
+    .finally(() => {
+      for (const k of keys) {
+        if (prev[k] === undefined) delete process.env[k];
+        else process.env[k] = prev[k];
+      }
+    });
+}
+
+function writeAgyStore(root, rows, transcripts = {}, mtimes = {}) {
+  fs.mkdirSync(root, { recursive: true });
+  const db = new DatabaseSync(path.join(root, "conversation_summaries.db"));
+  db.exec(`
+    CREATE TABLE conversation_summaries (
+      conversation_id TEXT PRIMARY KEY,
+      title TEXT NOT NULL DEFAULT '',
+      preview TEXT NOT NULL DEFAULT '',
+      step_count INTEGER NOT NULL DEFAULT 0,
+      last_modified_time DATETIME NOT NULL,
+      workspace_uris TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT '',
+      source TEXT NOT NULL DEFAULT '',
+      parent_conversation_id TEXT NOT NULL DEFAULT '',
+      nesting_depth INTEGER NOT NULL DEFAULT 0,
+      non_top_level NUMERIC NOT NULL DEFAULT 0,
+      spawner_conversation_id TEXT NOT NULL DEFAULT ''
+    );
+  `);
+  const insert = db.prepare(`
+    INSERT INTO conversation_summaries (
+      conversation_id, title, preview, step_count, last_modified_time,
+      workspace_uris, source, parent_conversation_id, nesting_depth,
+      non_top_level, spawner_conversation_id
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+  for (const r of rows) {
+    insert.run(
+      r.id,
+      r.title ?? "",
+      r.preview ?? "summary preview that must never be used as evidence",
+      r.stepCount ?? 2,
+      r.lastModified ?? "2026-12-20 10:05:00.000000+00:00",
+      r.workspaceUris ?? "",
+      r.source ?? "",
+      r.parentId ?? "",
+      r.nestingDepth ?? 0,
+      r.nonTopLevel ?? 0,
+      r.spawnerId ?? "",
+    );
+  }
+  db.close();
+
+  for (const [id, content] of Object.entries(transcripts)) {
+    const file = path.join(root, "brain", id, ".system_generated", "logs", "transcript.jsonl");
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, content);
+    if (mtimes[id] != null) {
+      const t = new Date(mtimes[id]);
+      fs.utimesSync(file, t, t);
+    }
+  }
+}
+
+test("agy adapter reads golden fixture verbatim, folds tool calls, and skips missing/ambiguous rows", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "backpass-agy-fixture-"));
+  const repoDir = path.join(dir, "my repo");
+  fs.mkdirSync(repoDir, { recursive: true });
+  const store = path.join(dir, "agy");
+  const repoUri = JSON.stringify([pathToFileURL(repoDir).href]);
+  const multiUri = JSON.stringify([pathToFileURL(repoDir).href, pathToFileURL(dir).href]);
+
+  writeAgyStore(
+    store,
+    [
+      { id: "conv-main", title: "Fix retry timeout", workspaceUris: repoUri },
+      { id: "conv-no-jsonl", title: "Summary only", workspaceUris: repoUri },
+      { id: "conv-multi-ws", title: "Multi workspace", workspaceUris: multiUri },
+      { id: "conv-no-ws", title: "No workspace", workspaceUris: "" },
+    ],
+    {
+      "conv-main": FIXTURE_JSONL,
+      "conv-multi-ws": FIXTURE_JSONL,
+      "conv-no-ws": FIXTURE_JSONL,
+    },
+  );
+
+  await withAgyEnv({ ANTIGRAVITY_APP_DATA_DIR: store }, async () => {
+    const found = await agy.discover();
+    assert.deepEqual(
+      found.map((r) => r.id),
+      ["conv-main"],
+    );
+    const [session] = found;
+    assert.equal(session.cwd, repoDir);
+    assert.equal(session.title, "Fix retry timeout");
+    assert.equal(
+      agy.rawPath(session),
+      path.join(store, "brain", "conv-main", ".system_generated", "logs", "transcript.jsonl"),
+    );
+
+    const { events, model } = await agy.read(session);
+    assert.equal(model, "gemini-4-neon-medium");
+
+    const messages = events.filter((e) => e.kind === "message");
+    assert.equal(messages.length, 2);
+    assert.equal(messages[0].role, "user");
+    assert.match(messages[0].text, /Run the unit tests and fix the timeout in src\/retry\.js/);
+    assert.equal(messages[1].role, "assistant");
+    assert.equal(messages[1].text, "Increased DEFAULT_TIMEOUT_MS and verified pnpm test passes.");
+    assert.ok(!messages.some((m) => m.text.includes("summary preview")));
+    assert.ok(!messages.some((m) => m.text.includes("SYSTEM_MESSAGE")));
+
+    const tools = events.filter((e) => e.kind === "tool");
+    assert.equal(tools.length, 2);
+    assert.equal(tools[0].name, "run_command");
+    assert.deepEqual(tools[0].input, { CommandLine: "pnpm test" });
+    assert.equal(tools[0].status, "error");
+    assert.match(String(tools[0].result), /FAIL test\/retry\.test\.js/);
+    assert.equal(tools[1].name, "read_file");
+    assert.equal(tools[1].status, "completed");
+    assert.match(String(tools[1].result), /DEFAULT_TIMEOUT_MS = 100/);
+  });
+});
+
+test("agy adapter handles missing store cleanly and fails soft on drifted schema", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "backpass-agy-failsoft-"));
+  const absent = path.join(dir, "absent");
+  await withAgyEnv({ ANTIGRAVITY_APP_DATA_DIR: absent }, async () => {
+    assert.deepEqual(await agy.discover(), []);
+    assert.deepEqual(await agy.read({ id: "missing", extra: { sessionId: "missing" } }), { events: [], model: null });
+  });
+
+  const drifted = path.join(dir, "drifted");
+  fs.mkdirSync(drifted, { recursive: true });
+  const db = new DatabaseSync(path.join(drifted, "conversation_summaries.db"));
+  db.exec("CREATE TABLE unrelated (id TEXT);");
+  db.close();
+
+  await withAgyEnv({ ANTIGRAVITY_APP_DATA_DIR: drifted }, async () => {
+    await assert.rejects(agy.discover(), /conversation_summaries/);
+
+    const repoDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "backpass-agy-repo-")));
+    const state = new State(path.join(repoDir, ".backpass"));
+    const result = await discoverTranscripts({
+      repo: { root: repoDir, realRoot: repoDir, remotes: [], worktrees: [repoDir] },
+      config: { state, discovery: { since: "all", harnesses: ["agy"], worktreeGlobs: [], hosts: [] } },
+    });
+    assert.equal(result.transcripts.length, 0);
+    assert.match(String(result.perHarness.agy.error), /conversation_summaries/);
+  });
+});
+
+test("agy adapter collapses subagent ancestry onto root and excludes self-sessions", async () => {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "backpass-agy-ancestry-")));
+  const repoDir = path.join(dir, "repo");
+  fs.mkdirSync(repoDir, { recursive: true });
+  const store = path.join(dir, "agy");
+  const repoUri = JSON.stringify([pathToFileURL(repoDir).href]);
+
+  const selfTranscript = JSON.stringify({
+    step_index: 0,
+    source: "USER_EXPLICIT",
+    type: "USER_INPUT",
+    status: "DONE",
+    created_at: "2026-12-20T10:00:00Z",
+    content: `<USER_REQUEST>\n${SELF_SESSION_SENTINEL}\nanalyze this trace\n</USER_REQUEST>`,
+  });
+
+  writeAgyStore(
+    store,
+    [
+      {
+        id: "root-old",
+        workspaceUris: repoUri,
+        lastModified: "2020-01-01 00:00:00+00:00",
+      },
+      {
+        id: "child-fresh",
+        workspaceUris: repoUri,
+        parentId: "root-old",
+        nestingDepth: 1,
+        nonTopLevel: 1,
+        lastModified: "2026-12-20 12:00:00+00:00",
+      },
+      {
+        id: "live-env-session",
+        workspaceUris: repoUri,
+        lastModified: "2026-12-20 12:00:00+00:00",
+      },
+      {
+        id: "live-env-child",
+        workspaceUris: repoUri,
+        spawnerId: "live-env-session",
+        nestingDepth: 1,
+        lastModified: "2026-12-20 12:01:00+00:00",
+      },
+      {
+        id: "sentinel-root",
+        workspaceUris: repoUri,
+        lastModified: "2026-12-20 12:00:00+00:00",
+      },
+      {
+        id: "sentinel-child",
+        workspaceUris: repoUri,
+        parentId: "sentinel-root",
+        nestingDepth: 1,
+        lastModified: "2026-12-20 12:01:00+00:00",
+      },
+    ],
+    {
+      "root-old": FIXTURE_JSONL,
+      "child-fresh": FIXTURE_JSONL,
+      "live-env-session": FIXTURE_JSONL,
+      "live-env-child": FIXTURE_JSONL,
+      "sentinel-root": selfTranscript,
+      "sentinel-child": FIXTURE_JSONL,
+    },
+    {
+      "root-old": Date.parse("2020-01-01T00:00:00Z"),
+    },
+  );
+
+  await withAgyEnv(
+    {
+      ANTIGRAVITY_APP_DATA_DIR: store,
+      ANTIGRAVITY_CONVERSATION_ID: "live-env-session",
+    },
+    async () => {
+      const state = new State(path.join(repoDir, ".backpass"));
+      const { transcripts, perHarness } = await discoverTranscripts({
+        repo: { root: repoDir, realRoot: repoDir, remotes: [], worktrees: [repoDir] },
+        config: { state, discovery: { since: "30d", harnesses: ["agy"], worktreeGlobs: [], hosts: [] } },
+        now: Date.parse("2026-12-25T00:00:00Z"),
+      });
+
+      assert.equal(perHarness.agy.self, 4);
+      assert.deepEqual(
+        transcripts.map((t) => t.nativeId),
+        ["child-fresh"],
+      );
+      const [child] = transcripts;
+      assert.equal(child.parentSessionId, "root-old");
+      assert.equal(child.corroborationNativeId, "root-old");
+      assert.equal(child.interactionSignals.source, "subagent");
+    },
+  );
+});

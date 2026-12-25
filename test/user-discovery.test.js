@@ -64,6 +64,9 @@ function userDiscovery(home, overrides = {}) {
       CLAUDE_CONFIG_DIR: undefined,
       CODEX_HOME: undefined,
       HERMES_HOME: path.join(home, ".hermes-absent"),
+      ANTIGRAVITY_APP_DATA_DIR: path.join(home, ".agy-absent"),
+      ANTIGRAVITY_CONVERSATION_ID: undefined,
+      ANTIGRAVITY_ROOT_CONVERSATION_ID: undefined,
     },
     async () => {
       const config = loadConfig(
