@@ -9,6 +9,7 @@ import * as pi from "../adapters/pi.js";
 import * as grok from "../adapters/grok.js";
 import * as opencode from "../adapters/opencode.js";
 import * as hermes from "../adapters/hermes.js";
+import * as agy from "../adapters/agy.js";
 import * as cursorCli from "../adapters/cursor-cli.js";
 import * as cursorIde from "../adapters/cursor-ide.js";
 
@@ -49,6 +50,7 @@ const ADAPTERS = Object.assign(Object.create(null), {
   grok,
   opencode,
   hermes,
+  agy,
   cursor: cursorCli,
   "cursor-ide": cursorIde,
 });

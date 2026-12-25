@@ -6,6 +6,7 @@ import * as pi from "./adapters/pi.js";
 import * as grok from "./adapters/grok.js";
 import * as opencode from "./adapters/opencode.js";
 import * as hermes from "./adapters/hermes.js";
+import * as agy from "./adapters/agy.js";
 import * as cursorCli from "./adapters/cursor-cli.js";
 import * as cursorIde from "./adapters/cursor-ide.js";
 
@@ -27,6 +28,7 @@ export const ADAPTERS = Object.assign(Object.create(null), {
   grok,
   opencode,
   hermes,
+  agy,
   cursor: cursorCli,
   "cursor-ide": cursorIde,
 });
@@ -44,7 +46,7 @@ export function getAdapter(harness) {
  * reads, such as OMP ancestor sessions); a mismatch reclassifies the entry. Unchanged
  * entries avoid reclassification, but dependency fingerprints are checked per candidate.
  *
- * SQLite-backed stores (opencode, hermes, cursor IDE) query session metadata directly,
+ * SQLite-backed stores (opencode, hermes, agy, cursor IDE) query session metadata directly,
  * so they skip the file-header cache entirely.
  *
  * Every harness is fail-soft: a store that is missing, unreadable, or has drifted into
@@ -277,9 +279,8 @@ function dropCrossHostDuplicates(transcripts) {
       const host = transcript.host || "local";
       drops.set(host, (drops.get(host) || 0) + 1);
       if (
-        (transcript.parentSessionId ||
-          (transcript.harness === "pi" && transcript.interactionSignals.source === "subagent")) &&
-        (previous.parentSessionId || (previous.harness === "pi" && previous.interactionSignals.source === "subagent"))
+        (transcript.parentSessionId || transcript.interactionSignals.source === "subagent") &&
+        (previous.parentSessionId || previous.interactionSignals.source === "subagent")
       ) {
         aliasObserver(transcript.corroborationIdentity, previous.corroborationIdentity);
         const observerKey = `${transcript.harness}\n${transcript.corroborationNativeId}`;

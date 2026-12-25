@@ -451,7 +451,7 @@ async function collectOneHost(entry, { harnesses, cutoffMs, includeOmp }, result
   for (const note of response.warnings || []) result.warnings.push(note);
 }
 
-const SQLITE_HARNESSES = new Set(["opencode", "hermes", "cursor", "cursor-ide"]);
+const SQLITE_HARNESSES = new Set(["opencode", "hermes", "agy", "cursor", "cursor-ide"]);
 
 /**
  * Bring the content of the sampled remote sessions local, before the analysis pool.

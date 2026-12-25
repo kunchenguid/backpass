@@ -58,11 +58,11 @@ function claudeEntrypointIsNonInteractive(entrypoint) {
 
 /**
  * Map a discovered transcript (or adapter descriptor) onto the two public categories.
- * An OMP subagent is always non-interactive, even over a stamped label; otherwise an
+ * A subagent is always non-interactive, even over a stamped label; otherwise an
  * explicit `transcript.interaction` is trusted when it is already one of the two labels.
  */
 export function classifyInteraction(transcript) {
-  if (transcript?.parentSessionId || (transcript?.harness === "pi" && signalsOf(transcript).source === "subagent")) {
+  if (transcript?.parentSessionId || signalsOf(transcript).source === "subagent") {
     return NON_INTERACTIVE;
   }
   const stamped = transcript?.interaction;
