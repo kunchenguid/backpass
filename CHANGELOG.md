@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.49](https://github.com/kunchenguid/backpass/compare/backpass-v0.1.48...backpass-v0.1.49) (2026-12-24)
+
+
+### Features
+
+* **analyze:** add analysis.rawTranscript option for trace-only analysis ([#267](https://github.com/kunchenguid/backpass/issues/267)) ([380bbfe](https://github.com/kunchenguid/backpass/commit/380bbfe646c90cdb9105bcc064ca724605013096))
+
 ## [0.1.48](https://github.com/kunchenguid/backpass/compare/backpass-v0.1.47...backpass-v0.1.48) (2026-12-24)
 
 
