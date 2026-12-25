@@ -237,6 +237,15 @@ export async function discover({ cutoffMs } = {}) {
       return info;
     }
 
+    const fullStatCache = new Map();
+    function fullStatFor(id) {
+      if (!fullStatCache.has(id)) fullStatCache.set(id, statOrNull(fullTranscriptPathFor(id)));
+      return fullStatCache.get(id);
+    }
+    function readablePathFor(id) {
+      return fullStatFor(id) ? fullTranscriptPathFor(id) : transcriptPathFor(id);
+    }
+
     const candidates = [];
     for (const row of rows) {
       const id = String(row.conversation_id || "");
@@ -277,9 +286,9 @@ export async function discover({ cutoffMs } = {}) {
     const selfIds = collectSelfIds(parentOf, headLines, inspected);
     const out = [];
 
-    for (const { row, id, transcriptPath: cutPath, stat: cutStat, cwd, lastModMs, mtimeMs } of candidates) {
-      const fullStat = statOrNull(fullTranscriptPathFor(id));
-      const transcriptPath = fullStat ? fullTranscriptPathFor(id) : cutPath;
+    for (const { row, id, stat: cutStat, cwd, lastModMs, mtimeMs } of candidates) {
+      const fullStat = fullStatFor(id);
+      const transcriptPath = readablePathFor(id);
       const stat = fullStat || cutStat;
       const startedAt = firstCreatedAtMs(headLines(id)) ?? lastModMs ?? Math.round(cutStat.mtimeMs);
       const parentId = parentOf.get(id) || null;
@@ -314,7 +323,7 @@ export async function discover({ cutoffMs } = {}) {
       if (rootId && rootId !== id) {
         const rootRow = byId.get(rootId);
         descriptor.parentSessionId = rootId;
-        descriptor.parentSessionPath = infoFor(rootId)?.path || transcriptPathFor(rootId);
+        descriptor.parentSessionPath = readablePathFor(rootId);
         descriptor.parentSessionStartedAt =
           firstCreatedAtMs(headLines(rootId)) ??
           (rootRow ? parseTimestampMs(rootRow.last_modified_time) : null) ??

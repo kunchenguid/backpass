@@ -366,6 +366,8 @@ test("agy parent cycles share one canonical corroboration identity for the cycle
       { id: "cycle-c", workspaceUris: repoUri, parentId: "cycle-a", nestingDepth: 2 },
     ],
     { "cycle-a": FIXTURE_JSONL, "cycle-b": FIXTURE_JSONL, "cycle-c": FIXTURE_JSONL },
+    {},
+    { "cycle-a": FIXTURE_JSONL },
   );
 
   await withAgyEnv({ ANTIGRAVITY_APP_DATA_DIR: store }, async () => {
@@ -379,6 +381,45 @@ test("agy parent cycles share one canonical corroboration identity for the cycle
     const observers = new Set(transcripts.map((t) => t.corroborationIdentity));
     assert.equal(observers.size, 1, "a cycle and its descendants are one observer, never two");
     assert.deepEqual([...new Set(transcripts.map((t) => t.corroborationNativeId))], ["cycle-a"]);
+  });
+});
+
+test("agy ancestry links share the root descriptor's readable path when a full log exists", async () => {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "backpass-agy-full-ancestry-")));
+  const repoDir = path.join(dir, "repo");
+  fs.mkdirSync(repoDir, { recursive: true });
+  const store = path.join(dir, "agy");
+  const repoUri = JSON.stringify([pathToFileURL(repoDir).href]);
+
+  writeAgyStore(
+    store,
+    [
+      { id: "root-full", workspaceUris: repoUri },
+      { id: "child-of-full", workspaceUris: repoUri, parentId: "root-full", nestingDepth: 1 },
+    ],
+    { "root-full": FIXTURE_JSONL, "child-of-full": FIXTURE_JSONL },
+    {},
+    { "root-full": FIXTURE_JSONL },
+  );
+
+  await withAgyEnv({ ANTIGRAVITY_APP_DATA_DIR: store }, async () => {
+    const state = new State(path.join(repoDir, ".backpass"));
+    const { transcripts } = await discoverTranscripts({
+      repo: { root: repoDir, realRoot: repoDir, remotes: [], worktrees: [repoDir] },
+      config: { state, discovery: { since: "all", harnesses: ["agy"], worktreeGlobs: [], hosts: [] } },
+    });
+    const byId = new Map(transcripts.map((t) => [t.nativeId, t]));
+    const root = byId.get("root-full");
+    const child = byId.get("child-of-full");
+    assert.ok(root && child);
+    assert.match(root.path, /transcript_full\.jsonl$/);
+    assert.equal(root.corroborationNativeId, "root-full");
+    assert.equal(child.corroborationNativeId, "root-full");
+    assert.equal(
+      child.corroborationIdentity,
+      root.corroborationIdentity,
+      "a child's ancestry link must hash the same readable path as the root's own descriptor",
+    );
   });
 });
 
