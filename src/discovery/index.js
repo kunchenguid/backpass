@@ -46,7 +46,7 @@ export function getAdapter(harness) {
  * reads, such as OMP ancestor sessions); a mismatch reclassifies the entry. Unchanged
  * entries avoid reclassification, but dependency fingerprints are checked per candidate.
  *
- * SQLite-backed stores (opencode, hermes, cursor IDE) query session metadata directly,
+ * SQLite-backed stores (opencode, hermes, agy, cursor IDE) query session metadata directly,
  * so they skip the file-header cache entirely.
  *
  * Every harness is fail-soft: a store that is missing, unreadable, or has drifted into
