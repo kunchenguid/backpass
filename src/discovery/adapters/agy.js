@@ -88,8 +88,8 @@ function resolveSingleWorkspaceCwd(rawUris) {
   return [...paths][0];
 }
 
-function firstUserTextHasSentinel(file) {
-  for (const line of readHeadLines(file, 8)) {
+function firstUserTextHasSentinel(lines) {
+  for (const line of lines) {
     const entry = parseJsonLine(line);
     if (!entry || entry.type !== "USER_INPUT") continue;
     if (typeof entry.content !== "string") return false;
@@ -101,8 +101,8 @@ function firstUserTextHasSentinel(file) {
   return false;
 }
 
-function firstCreatedAtMs(file) {
-  for (const line of readHeadLines(file, 4)) {
+function firstCreatedAtMs(lines) {
+  for (const line of lines.slice(0, 4)) {
     const entry = parseJsonLine(line);
     if (entry?.created_at) {
       const ms = parseTimestampMs(entry.created_at);
@@ -112,19 +112,30 @@ function firstCreatedAtMs(file) {
   return null;
 }
 
+/**
+ * Root of a conversation's ancestry. A parent cycle (A -> B -> A) has no root, so every
+ * node in the cycle - and any descendant that enters it - shares one canonical
+ * representative: the lexicographically smallest conversation_id in the cycle. Otherwise
+ * the same family could corroborate itself twice under different identities.
+ */
 function findRootId(id, parentOf) {
+  const chain = [];
+  const position = new Map();
   let current = id;
-  const seen = new Set([current]);
-  while (parentOf.has(current)) {
-    const parent = parentOf.get(current);
-    if (!parent || seen.has(parent)) break;
-    seen.add(parent);
-    current = parent;
+  while (current != null && !position.has(current)) {
+    position.set(current, chain.length);
+    chain.push(current);
+    current = parentOf.get(current);
   }
-  return current;
+  if (current == null) return chain[chain.length - 1];
+  let representative = current;
+  for (const node of chain.slice(position.get(current))) {
+    if (node < representative) representative = node;
+  }
+  return representative;
 }
 
-function collectSelfIds(rows, parentOf, transcriptPaths) {
+function collectSelfIds(parentOf, headLinesOf, inspectedIds) {
   const children = new Map();
   const self = new Set();
 
@@ -132,20 +143,24 @@ function collectSelfIds(rows, parentOf, transcriptPaths) {
     if (typeof envId === "string" && envId.trim()) self.add(envId.trim());
   }
 
-  for (const row of rows) {
-    const id = row.conversation_id;
-    const parent = parentOf.get(id);
-    if (parent) {
-      if (!children.has(parent)) children.set(parent, []);
-      children.get(parent).push(id);
-    }
-    const file = transcriptPaths.get(id);
-    if (file && firstUserTextHasSentinel(file)) self.add(id);
+  for (const [id, parent] of parentOf) {
+    if (!children.has(parent)) children.set(parent, []);
+    children.get(parent).push(id);
+  }
+
+  for (const id of inspectedIds) {
+    if (firstUserTextHasSentinel(headLinesOf(id))) self.add(id);
   }
 
   // Propagate self-session marks to every descendant (including across cycles).
-  for (const id of self) {
-    for (const child of children.get(id) || []) self.add(child);
+  const queue = [...self];
+  while (queue.length) {
+    const id = queue.pop();
+    for (const child of children.get(id) || []) {
+      if (self.has(child)) continue;
+      self.add(child);
+      queue.push(child);
+    }
   }
   return self;
 }
@@ -181,8 +196,6 @@ export async function discover({ cutoffMs } = {}) {
     const parentOf = new Map();
     /** @type {Map<string, object>} */
     const byId = new Map();
-    /** @type {Map<string, string | null>} */
-    const transcriptPaths = new Map();
 
     for (const row of rows) {
       const id = String(row.conversation_id || "");
@@ -190,29 +203,62 @@ export async function discover({ cutoffMs } = {}) {
       byId.set(id, row);
       const parent = String(row.parent_conversation_id || row.spawner_conversation_id || "").trim();
       if (parent && parent !== id) parentOf.set(id, parent);
-      const file = transcriptPathFor(id);
-      transcriptPaths.set(id, statOrNull(file) ? file : null);
     }
 
-    const selfIds = collectSelfIds(rows, parentOf, transcriptPaths);
-    const out = [];
+    // Stat only: no transcript is opened until a row survives the workspace and time filters.
+    /** @type {Map<string, { path: string, stat: import("node:fs").Stats } | null>} */
+    const fileInfo = new Map();
+    function infoFor(id) {
+      if (fileInfo.has(id)) return fileInfo.get(id);
+      const file = transcriptPathFor(id);
+      const stat = statOrNull(file);
+      const info = stat ? { path: file, stat } : null;
+      fileInfo.set(id, info);
+      return info;
+    }
 
+    const candidates = [];
     for (const row of rows) {
       const id = String(row.conversation_id || "");
       if (!id) continue;
-      const transcriptPath = transcriptPaths.get(id);
-      if (!transcriptPath) continue;
-      const stat = statOrNull(transcriptPath);
-      if (!stat) continue;
+      const info = infoFor(id);
+      if (!info) continue;
 
       const cwd = resolveSingleWorkspaceCwd(row.workspace_uris);
       if (!cwd) continue;
 
       const lastModMs = parseTimestampMs(row.last_modified_time);
-      const mtimeMs = Math.max(lastModMs || 0, Math.round(stat.mtimeMs));
+      const mtimeMs = Math.max(lastModMs || 0, Math.round(info.stat.mtimeMs));
       if (cutoffMs != null && mtimeMs < cutoffMs) continue;
 
-      const startedAt = firstCreatedAtMs(transcriptPath) ?? lastModMs ?? Math.round(stat.mtimeMs);
+      candidates.push({ row, id, transcriptPath: info.path, stat: info.stat, cwd, lastModMs, mtimeMs });
+    }
+
+    // Only eligible conversations and their ancestors get their header read, at most once
+    // per conversation, and the same cached lines serve self-exclusion and startedAt.
+    const headCache = new Map();
+    function headLines(id) {
+      if (!headCache.has(id)) {
+        const info = infoFor(id);
+        headCache.set(id, info ? readHeadLines(info.path, 8) : []);
+      }
+      return headCache.get(id);
+    }
+    const inspected = new Set();
+    for (const candidate of candidates) {
+      let current = candidate.id;
+      while (current != null && !inspected.has(current)) {
+        inspected.add(current);
+        current = parentOf.get(current);
+      }
+    }
+    for (const id of inspected) headLines(id);
+
+    const selfIds = collectSelfIds(parentOf, headLines, inspected);
+    const out = [];
+
+    for (const { row, id, transcriptPath, stat, cwd, lastModMs, mtimeMs } of candidates) {
+      const startedAt = firstCreatedAtMs(headLines(id)) ?? lastModMs ?? Math.round(stat.mtimeMs);
       const parentId = parentOf.get(id) || null;
       const isSubagent = Boolean(parentId || Number(row.nesting_depth) > 0 || Number(row.non_top_level) > 0);
       const rootId = findRootId(id, parentOf);
@@ -244,11 +290,10 @@ export async function discover({ cutoffMs } = {}) {
 
       if (rootId && rootId !== id) {
         const rootRow = byId.get(rootId);
-        const rootFile = transcriptPaths.get(rootId);
         descriptor.parentSessionId = rootId;
-        descriptor.parentSessionPath = rootFile || transcriptPathFor(rootId);
+        descriptor.parentSessionPath = infoFor(rootId)?.path || transcriptPathFor(rootId);
         descriptor.parentSessionStartedAt =
-          (rootFile ? firstCreatedAtMs(rootFile) : null) ??
+          firstCreatedAtMs(headLines(rootId)) ??
           (rootRow ? parseTimestampMs(rootRow.last_modified_time) : null) ??
           startedAt;
       }

@@ -302,3 +302,97 @@ test("agy adapter collapses subagent ancestry onto root and excludes self-sessio
     },
   );
 });
+
+test("agy parent cycles share one canonical corroboration identity for the cycle and its descendants", async () => {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "backpass-agy-cycle-")));
+  const repoDir = path.join(dir, "repo");
+  fs.mkdirSync(repoDir, { recursive: true });
+  const store = path.join(dir, "agy");
+  const repoUri = JSON.stringify([pathToFileURL(repoDir).href]);
+
+  writeAgyStore(
+    store,
+    [
+      { id: "cycle-a", workspaceUris: repoUri, parentId: "cycle-b", nestingDepth: 1 },
+      { id: "cycle-b", workspaceUris: repoUri, parentId: "cycle-a", nestingDepth: 1 },
+      { id: "cycle-c", workspaceUris: repoUri, parentId: "cycle-a", nestingDepth: 2 },
+    ],
+    { "cycle-a": FIXTURE_JSONL, "cycle-b": FIXTURE_JSONL, "cycle-c": FIXTURE_JSONL },
+  );
+
+  await withAgyEnv({ ANTIGRAVITY_APP_DATA_DIR: store }, async () => {
+    const state = new State(path.join(repoDir, ".backpass"));
+    const { transcripts } = await discoverTranscripts({
+      repo: { root: repoDir, realRoot: repoDir, remotes: [], worktrees: [repoDir] },
+      config: { state, discovery: { since: "all", harnesses: ["agy"], worktreeGlobs: [], hosts: [] } },
+    });
+
+    assert.deepEqual(transcripts.map((t) => t.nativeId).sort(), ["cycle-a", "cycle-b", "cycle-c"]);
+    const observers = new Set(transcripts.map((t) => t.corroborationIdentity));
+    assert.equal(observers.size, 1, "a cycle and its descendants are one observer, never two");
+    assert.deepEqual([...new Set(transcripts.map((t) => t.corroborationNativeId))], ["cycle-a"]);
+  });
+});
+
+test("agy reads transcript headers only for eligible conversations and their ancestors", async () => {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "backpass-agy-lazy-")));
+  const repoDir = path.join(dir, "repo");
+  fs.mkdirSync(repoDir, { recursive: true });
+  const store = path.join(dir, "agy");
+  const repoUri = JSON.stringify([pathToFileURL(repoDir).href]);
+  const multiUri = JSON.stringify([pathToFileURL(repoDir).href, pathToFileURL(dir).href]);
+
+  writeAgyStore(
+    store,
+    [
+      { id: "ancestor-old", workspaceUris: repoUri, lastModified: "2020-01-01 00:00:00+00:00" },
+      {
+        id: "child-fresh",
+        workspaceUris: repoUri,
+        parentId: "ancestor-old",
+        nestingDepth: 1,
+        lastModified: "2026-12-20 12:00:00+00:00",
+      },
+      { id: "irrelevant-old", workspaceUris: repoUri, lastModified: "2020-01-01 00:00:00+00:00" },
+      { id: "no-workspace", workspaceUris: "", lastModified: "2026-12-20 12:00:00+00:00" },
+      { id: "multi-workspace", workspaceUris: multiUri, lastModified: "2026-12-20 12:00:00+00:00" },
+    ],
+    {
+      "ancestor-old": FIXTURE_JSONL,
+      "child-fresh": FIXTURE_JSONL,
+      "irrelevant-old": FIXTURE_JSONL,
+      "no-workspace": FIXTURE_JSONL,
+      "multi-workspace": FIXTURE_JSONL,
+    },
+    {
+      "ancestor-old": Date.parse("2020-01-01T00:00:00Z"),
+      "irrelevant-old": Date.parse("2020-01-01T00:00:00Z"),
+    },
+  );
+
+  const opened = [];
+  const originalOpenSync = fs.openSync;
+  fs.openSync = function (file, ...args) {
+    opened.push(String(file));
+    return originalOpenSync.call(fs, file, ...args);
+  };
+  try {
+    await withAgyEnv({ ANTIGRAVITY_APP_DATA_DIR: store }, async () => {
+      const found = await agy.discover({ cutoffMs: Date.parse("2026-01-01T00:00:00Z") });
+      assert.deepEqual(
+        found.map((r) => r.id),
+        ["child-fresh"],
+      );
+    });
+  } finally {
+    fs.openSync = originalOpenSync;
+  }
+
+  const transcriptOf = (id) => path.join(store, "brain", id, ".system_generated", "logs", "transcript.jsonl");
+  const count = (id) => opened.filter((file) => file === transcriptOf(id)).length;
+  assert.equal(count("child-fresh"), 1);
+  assert.equal(count("ancestor-old"), 1, "an ancestor is read once, reused for sentinel and startedAt");
+  assert.equal(count("irrelevant-old"), 0);
+  assert.equal(count("no-workspace"), 0);
+  assert.equal(count("multi-workspace"), 0);
+});
