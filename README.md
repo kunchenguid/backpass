@@ -156,8 +156,8 @@ else's backpass at a machine. The personal file is
 An object entry may set an absolute remote `node` path, an optional `harnesses` subset,
 a positive integer `connectTimeoutSeconds` (default `10`), and store relocation variables
 under `env`. The allowed variables are `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `HERMES_HOME`,
-`PI_CODING_AGENT_DIR`, `PI_CODING_AGENT_SESSION_DIR`, `BB_DATA_DIR`, and
-`BB_PI_BRIDGE_SESSION_DIR`.
+`ANTIGRAVITY_APP_DATA_DIR`, `PI_CODING_AGENT_DIR`, `PI_CODING_AGENT_SESSION_DIR`, `BB_DATA_DIR`,
+and `BB_PI_BRIDGE_SESSION_DIR`.
 
 backpass installs nothing on the remote. It runs your own `ssh` (with `BatchMode=yes`,
 so a password prompt fails the host instead of hanging the run) and pipes a one-shot Node
