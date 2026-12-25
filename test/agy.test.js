@@ -31,7 +31,7 @@ function withAgyEnv(overrides, fn) {
     });
 }
 
-function writeAgyStore(root, rows, transcripts = {}, mtimes = {}) {
+function writeAgyStore(root, rows, transcripts = {}, mtimes = {}, fullTranscripts = {}) {
   fs.mkdirSync(root, { recursive: true });
   const db = new DatabaseSync(path.join(root, "conversation_summaries.db"));
   db.exec(`
@@ -83,6 +83,9 @@ function writeAgyStore(root, rows, transcripts = {}, mtimes = {}) {
       fs.utimesSync(file, t, t);
     }
   }
+  for (const [id, content] of Object.entries(fullTranscripts)) {
+    fs.writeFileSync(path.join(root, "brain", id, ".system_generated", "logs", "transcript_full.jsonl"), content);
+  }
 }
 
 test("agy adapter reads golden fixture verbatim, folds tool calls, and skips missing/ambiguous rows", async () => {
@@ -128,21 +131,66 @@ test("agy adapter reads golden fixture verbatim, folds tool calls, and skips mis
     const messages = events.filter((e) => e.kind === "message");
     assert.equal(messages.length, 2);
     assert.equal(messages[0].role, "user");
-    assert.match(messages[0].text, /Run the unit tests and fix the timeout in src\/retry\.js/);
+    assert.equal(messages[0].text, "Run the unit tests and fix the timeout in src/retry.js");
     assert.equal(messages[1].role, "assistant");
     assert.equal(messages[1].text, "Increased DEFAULT_TIMEOUT_MS and verified pnpm test passes.");
     assert.ok(!messages.some((m) => m.text.includes("summary preview")));
     assert.ok(!messages.some((m) => m.text.includes("SYSTEM_MESSAGE")));
 
     const tools = events.filter((e) => e.kind === "tool");
-    assert.equal(tools.length, 2);
+    assert.equal(tools.length, 4);
     assert.equal(tools[0].name, "run_command");
-    assert.deepEqual(tools[0].input, { CommandLine: "pnpm test" });
+    assert.equal(tools[0].input.CommandLine, "pnpm test");
     assert.equal(tools[0].status, "error");
     assert.match(String(tools[0].result), /FAIL test\/retry\.test\.js/);
     assert.equal(tools[1].name, "read_file");
     assert.equal(tools[1].status, "completed");
     assert.match(String(tools[1].result), /DEFAULT_TIMEOUT_MS = 100/);
+    assert.equal(tools[2].status, "running");
+    assert.equal(tools[3].status, "canceled");
+  });
+});
+
+test("agy reads the uncut log and still excludes a self-session whose first prompt overruns the head read", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "backpass-agy-full-"));
+  const store = path.join(dir, "agy");
+  const workspaceUris = JSON.stringify([pathToFileURL(dir).href]);
+  const turn = (text, extra = {}) =>
+    JSON.stringify({
+      step_index: 0,
+      type: "USER_INPUT",
+      status: "DONE",
+      created_at: "2026-12-20T10:00:00Z",
+      content: `<USER_REQUEST>\n${text}\n</USER_REQUEST>\n<ADDITIONAL_METADATA>\ntime\n</ADDITIONAL_METADATA>`,
+      ...extra,
+    });
+  const cut = { truncated_fields: ["content"] };
+  const long = `start ${"x".repeat(5000)} literal </USER_REQUEST> in the middle, end`;
+  const huge = `${SELF_SESSION_SENTINEL}\n${"x".repeat(600 * 1024)}`;
+
+  writeAgyStore(
+    store,
+    [
+      { id: "long", workspaceUris },
+      { id: "self", workspaceUris },
+    ],
+    {
+      long: turn("start\n<truncated 5000 bytes>\nend", cut),
+      self: turn(`${SELF_SESSION_SENTINEL}\n<truncated 614400 bytes>\n`, cut),
+    },
+    {},
+    { long: turn(long), self: turn(huge) },
+  );
+
+  await withAgyEnv({ ANTIGRAVITY_APP_DATA_DIR: store }, async () => {
+    const byId = new Map((await agy.discover()).map((session) => [session.id, session]));
+    assert.equal(byId.get("self").self, true);
+    assert.equal(byId.get("long").self, false);
+    assert.match(agy.rawPath(byId.get("long")), /transcript_full\.jsonl$/);
+    for (const ref of [byId.get("long"), { id: "long" }]) {
+      const { events } = await agy.read(ref);
+      assert.deepEqual(events, [{ kind: "message", role: "user", text: long }]);
+    }
   });
 });
 

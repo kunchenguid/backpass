@@ -11,11 +11,18 @@ import { openReadOnly, safeJsonParse } from "./sqlite.js";
  * agy (Antigravity CLI):
  *   ~/.gemini/antigravity-cli/
  *     conversation_summaries.db                         - SQLite index (workspace_uris, ancestry, timestamps)
- *     brain/<id>/.system_generated/logs/transcript.jsonl - verbatim turn log (JSONL)
+ *     brain/<id>/.system_generated/logs/
+ *       transcript.jsonl                                - turn log, long fields cut (`truncated_fields`)
+ *       transcript_full.jsonl                           - same steps, uncut
  *
  * `conversations/<id>.db` holds protobuf blobs and `conversation_summaries.preview` is only a
- * summary, so verbatim messages are read from `transcript.jsonl`. Sessions without a
+ * summary, so verbatim messages are read from `transcript_full.jsonl`, or `transcript.jsonl` when
+ * agy wrote no full log. Discovery reads headers from the cut log: a huge first prompt could
+ * overrun the head read in the full one and hide the self-session sentinel. Sessions without a
  * `transcript.jsonl` on disk are skipped rather than falling back to summaries.
+ *
+ * agy wraps each user turn in `<USER_REQUEST>` and appends its own blocks (`<ADDITIONAL_METADATA>`,
+ * `<USER_SETTINGS_CHANGE>`); only the request is user text.
  *
  * Repo association is strictly deterministic: `workspace_uris` must parse to a single absolute
  * `file://` path. Multi-root or unparseable URIs are skipped rather than guessed.
@@ -36,7 +43,11 @@ import { openReadOnly, safeJsonParse } from "./sqlite.js";
 export const name = "agy";
 export const sqliteBacked = true;
 
-const USER_REQUEST_PREFIX = /^<USER_REQUEST>\r?\n?/;
+const USER_REQUEST =
+  /^<USER_REQUEST>([\s\S]*?)<\/USER_REQUEST>\s*(?:$|<ADDITIONAL_METADATA>[\s\S]*$|<USER_SETTINGS_CHANGE>[\s\S]*$)/;
+
+/** RUNNING: the command moved to the background, so its result is only a task id. */
+const UNFINISHED_STATUS = { RUNNING: "running", CANCELED: "canceled" };
 
 export function storeRoot() {
   return process.env.ANTIGRAVITY_APP_DATA_DIR || home(".gemini", "antigravity-cli");
@@ -48,6 +59,17 @@ export function dbPath() {
 
 export function transcriptPathFor(conversationId) {
   return path.join(storeRoot(), "brain", conversationId, ".system_generated", "logs", "transcript.jsonl");
+}
+
+function fullTranscriptPathFor(conversationId) {
+  return path.join(path.dirname(transcriptPathFor(conversationId)), "transcript_full.jsonl");
+}
+
+/** The user's own words, without agy's wrapper and the blocks it appends. */
+function userText(content) {
+  const trimmed = content.trim();
+  const match = USER_REQUEST.exec(trimmed);
+  return match ? match[1].trim() : trimmed;
 }
 
 function tableColumns(db, table) {
@@ -93,10 +115,8 @@ function firstUserTextHasSentinel(lines) {
     const entry = parseJsonLine(line);
     if (!entry || entry.type !== "USER_INPUT") continue;
     if (typeof entry.content !== "string") return false;
-    const trimmed = entry.content.trim();
-    if (trimmed.startsWith(SELF_SESSION_SENTINEL)) return true;
-    const unwrapped = trimmed.replace(USER_REQUEST_PREFIX, "").trimStart();
-    return unwrapped.startsWith(SELF_SESSION_SENTINEL);
+    const text = entry.content.trim().replace(/^<USER_REQUEST>\s*/, "");
+    return text.startsWith(SELF_SESSION_SENTINEL);
   }
   return false;
 }
@@ -167,7 +187,7 @@ function collectSelfIds(parentOf, headLinesOf, inspectedIds) {
 
 /**
  * Discover Antigravity CLI sessions from `conversation_summaries.db` paired with
- * verbatim `brain/<id>/.system_generated/logs/transcript.jsonl` files.
+ * the turn logs under `brain/<id>/.system_generated/logs/`.
  * Missing store returns `[]`; schema drift throws so the caller warns and skips `agy`.
  * @param {{ cutoffMs?: number }} [options]
  */
@@ -257,8 +277,11 @@ export async function discover({ cutoffMs } = {}) {
     const selfIds = collectSelfIds(parentOf, headLines, inspected);
     const out = [];
 
-    for (const { row, id, transcriptPath, stat, cwd, lastModMs, mtimeMs } of candidates) {
-      const startedAt = firstCreatedAtMs(headLines(id)) ?? lastModMs ?? Math.round(stat.mtimeMs);
+    for (const { row, id, transcriptPath: cutPath, stat: cutStat, cwd, lastModMs, mtimeMs } of candidates) {
+      const fullStat = statOrNull(fullTranscriptPathFor(id));
+      const transcriptPath = fullStat ? fullTranscriptPathFor(id) : cutPath;
+      const stat = fullStat || cutStat;
+      const startedAt = firstCreatedAtMs(headLines(id)) ?? lastModMs ?? Math.round(cutStat.mtimeMs);
       const parentId = parentOf.get(id) || null;
       const isSubagent = Boolean(parentId || Number(row.nesting_depth) > 0 || Number(row.non_top_level) > 0);
       const rootId = findRootId(id, parentOf);
@@ -312,7 +335,7 @@ export async function read(ref) {
   const file =
     ref?.extra?.transcriptPath ||
     (typeof ref?.path === "string" && ref.path.endsWith(".jsonl") ? ref.path : null) ||
-    (sessionId ? transcriptPathFor(sessionId) : null);
+    (sessionId ? [fullTranscriptPathFor(sessionId), transcriptPathFor(sessionId)].find((p) => fs.existsSync(p)) : null);
   if (!file || !fs.existsSync(file)) return { events: [], model: null };
 
   const entries = readJsonl(file);
@@ -324,8 +347,9 @@ export async function read(ref) {
     if (!entry || typeof entry !== "object") continue;
     switch (entry.type) {
       case "USER_INPUT":
-        if (typeof entry.content === "string" && entry.content.trim()) {
-          events.push({ kind: "message", role: "user", text: entry.content.trim() });
+        if (typeof entry.content === "string") {
+          const text = userText(entry.content);
+          if (text) events.push({ kind: "message", role: "user", text });
         }
         break;
       case "PLANNER_RESPONSE":
@@ -356,15 +380,10 @@ export async function read(ref) {
           kind: "tool-result",
           id,
           result: entry.content ?? "",
-          status: isError ? "error" : "completed",
+          status: isError ? "error" : UNFINISHED_STATUS[entry.status] || "completed",
         });
         break;
       }
-      case "ERROR_MESSAGE":
-        if (typeof entry.content === "string" && entry.content.trim()) {
-          events.push({ kind: "message", role: "assistant", text: entry.content.trim() });
-        }
-        break;
       default:
         break;
     }
