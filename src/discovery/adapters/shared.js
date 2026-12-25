@@ -23,6 +23,23 @@ export function readHeadLines(file, maxLines = 1, maxBytes = 512 * 1024) {
   }
 }
 
+/**
+ * What `classify` returns for a session file that is there but cannot be read or is in a
+ * shape the adapter does not know. Discovery skips it, never caches it, and names it in one
+ * warning per harness, so a store whose format changed never looks like a repo with no history.
+ * Returning `null` instead still means "not a session" and is skipped silently.
+ */
+export function unrecognised(reason) {
+  return { unrecognised: reason };
+}
+
+/** The one warning a scan gives for its `unrecognised` session files. */
+export function unrecognisedWarning(files) {
+  const [first] = files;
+  const noun = files.length === 1 ? "session file" : "session files";
+  return `${files.length} ${noun} unreadable or in an unrecognised format - skipped (${first.path}: ${first.reason})`;
+}
+
 export function parseJsonLine(line) {
   try {
     return JSON.parse(line);

@@ -14,9 +14,11 @@ import * as grok from "../src/discovery/adapters/grok.js";
 import * as cursorCli from "../src/discovery/adapters/cursor-cli.js";
 import * as hermes from "../src/discovery/adapters/hermes.js";
 import * as opencode from "../src/discovery/adapters/opencode.js";
+import * as rovo from "../src/discovery/adapters/rovo.js";
 import { statOrNull } from "../src/discovery/adapters/shared.js";
 import { associate } from "../src/discovery/association.js";
 import { discoverTranscripts } from "../src/discovery/index.js";
+import { setLoggerSink } from "../src/logger.js";
 import { associateUser } from "../src/scope.js";
 import { readOpencodeFixture, withOpencodeHome, writeOpencodeStore } from "./helpers/opencode.js";
 
@@ -625,6 +627,215 @@ test("grok adapter reads remotes from summary.json and tool calls off the assist
   assert.equal(toolCall.name, "run_terminal_command");
   assert.equal(toolCall.input.command, "make deploy");
   assert.equal(toolCall.result, "deployed to staging");
+});
+
+const ROVO_SESSION_ID = "22222222-3333-4444-5555-666666666666";
+const ROVO_SESSION = path.join(FIXTURES, "rovo-session", ROVO_SESSION_ID);
+
+test("rovo adapter classifies a session from session_context.json, with its title from metadata.json", () => {
+  const descriptor = rovo.classify({ path: ROVO_SESSION, mtimeMs: 0 });
+
+  assert.equal(descriptor.id, ROVO_SESSION_ID);
+  assert.equal(descriptor.cwd, "/repo/demo");
+  assert.equal(descriptor.title, "Fix failing add test");
+  assert.equal(descriptor.startedAt, 1797527400 * 1000, "timestamp is epoch seconds");
+  assert.equal(descriptor.model, "claude-opus-5");
+  // Rovo records no remote, which is why dead worktrees cannot reach tier 2.
+  assert.deepEqual(descriptor.remotes, []);
+  assert.equal(rovo.rawPath(descriptor), path.join(ROVO_SESSION, "session_context.json"));
+});
+
+test("rovo adapter reads prompts, replies and tool calls, and drops the context Rovo adds to requests", () => {
+  const { events, model } = rovo.read({ path: ROVO_SESSION });
+
+  assert.equal(model, "claude-opus-5");
+  assert.deepEqual(
+    messages(events).map((m) => `${m.role}: ${m.text}`),
+    [
+      "user: Fix the failing test in src/add.js.",
+      "assistant: Running the tests first.",
+      "assistant: Fixed `add` in src/add.js: it subtracted instead of adding.",
+      "user: Does the README example still match the assert docs? Screenshot attached.",
+      "assistant: The README example matches: assert.strictEqual(add(2, 3), 5).",
+    ],
+  );
+
+  const [runTests, brokenEdit, edit, search] = tools(events);
+  assert.equal(runTests.name, "bash");
+  assert.equal(runTests.input.command, "npm test", "JSON-encoded args are decoded");
+  assert.equal(runTests.result, "1 failing: add(2, 3) expected 5, got -1");
+  assert.equal(brokenEdit.name, "find_and_replace_code");
+  assert.equal(brokenEdit.status, "error", "a retry prompt answers the failed call");
+  assert.equal(brokenEdit.result[0].type, "json_invalid");
+  assert.equal(typeof brokenEdit.input, "string", "args that are not valid JSON are kept as written");
+  assert.deepEqual(edit.input, { file_path: "src/add.js", find: "a - b", replace: "a + b" });
+  assert.equal(edit.result, "Successfully replaced code in src/add.js");
+  assert.equal(search.name, "web_search");
+  assert.equal(search.input.query, "node:assert strictEqual");
+  assert.equal(search.result[0].url, "https://nodejs.org/api/assert.html");
+});
+
+function writeRovoSession(root, id, mtimeSeconds) {
+  const dir = path.join(root, id);
+  fs.mkdirSync(dir, { recursive: true });
+  for (const name of ["session_context.json", "metadata.json"]) {
+    fs.copyFileSync(path.join(ROVO_SESSION, name), path.join(dir, name));
+  }
+  fs.utimesSync(path.join(dir, "session_context.json"), mtimeSeconds, mtimeSeconds);
+  return dir;
+}
+
+function enumerateRovo(homeDir) {
+  const prevHome = process.env.HOME;
+  process.env.HOME = homeDir;
+  try {
+    return rovo
+      .enumerate()
+      .map((candidate) => candidate.path)
+      .sort();
+  } finally {
+    process.env.HOME = prevHome;
+  }
+}
+
+test("rovo adapter scans the Rovo CLI and Rovo Dev CLI stores and keeps one copy of a session found in both", () => {
+  const fakeHome = fs.mkdtempSync(path.join(os.tmpdir(), "backpass-rovo-home-"));
+  const rovoRoot = path.join(fakeHome, ".rovo", "sessions");
+  const rovodevRoot = path.join(fakeHome, ".rovodev", "sessions");
+  const copied = writeRovoSession(rovoRoot, "shared", 2_000);
+  const original = writeRovoSession(rovodevRoot, "shared", 1_000);
+  const older = writeRovoSession(rovodevRoot, "rovodev-only", 1_000);
+  // A subagent run and a folder without a session file are not sessions of their own.
+  writeRovoSession(path.join(copied, "subagents"), "child", 2_000);
+  fs.mkdirSync(path.join(rovoRoot, "empty"), { recursive: true });
+
+  assert.deepEqual(enumerateRovo(fakeHome), [copied, older].sort());
+
+  // Whichever copy was written last wins, so a session resumed with the old CLI is read in full.
+  fs.utimesSync(path.join(original, "session_context.json"), 3_000, 3_000);
+  assert.deepEqual(enumerateRovo(fakeHome), [original, older].sort());
+});
+
+test("rovo adapter is fail-soft on a missing, unreadable or unrecognised session file", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "backpass-rovo-bad-"));
+  const file = path.join(dir, "session_context.json");
+
+  assert.equal(rovo.classify({ path: dir, mtimeMs: 0 }), null, "a folder without a session file is not a session");
+  assert.deepEqual(rovo.read({ path: dir }), { events: [], model: null });
+
+  // A session file that is there but cannot be read is reported, so a format change never
+  // looks like a repo without Rovo history.
+  fs.writeFileSync(file, "{ not json");
+  assert.deepEqual(rovo.classify({ path: dir, mtimeMs: 0 }), {
+    unrecognised: "session_context.json is unreadable or not valid JSON",
+  });
+  assert.deepEqual(rovo.read({ path: dir }), { events: [], model: null });
+
+  const shapeChanged = { unrecognised: "session_context.json has no workspace_path or message_history" };
+  fs.writeFileSync(file, JSON.stringify({ id: "s1", message_history: [] }));
+  assert.deepEqual(rovo.classify({ path: dir, mtimeMs: 0 }), shapeChanged);
+
+  fs.writeFileSync(file, JSON.stringify({ id: "s1", workspace_path: "/repo/demo", message_history: "drifted" }));
+  assert.deepEqual(rovo.classify({ path: dir, mtimeMs: 0 }), shapeChanged);
+  assert.deepEqual(rovo.read({ path: dir }), { events: [], model: null });
+});
+
+/** A Rovo home with one session in `repoRoot` and one session file that is not valid JSON. */
+function writeRovoHomeWithBrokenSession(dir, repoRoot) {
+  const sessions = path.join(dir, "home", ".rovo", "sessions");
+  const good = writeRovoSession(sessions, "good", 2_000);
+  const contextFile = path.join(good, "session_context.json");
+  const context = JSON.parse(fs.readFileSync(contextFile, "utf8"));
+  fs.writeFileSync(contextFile, JSON.stringify({ ...context, workspace_path: repoRoot }));
+  const broken = path.join(sessions, "broken");
+  fs.mkdirSync(broken);
+  fs.writeFileSync(path.join(broken, "session_context.json"), '{"id": "broken", "message_his');
+  return { home: path.join(dir, "home"), broken };
+}
+
+async function withHome(home, fn) {
+  const prevHome = process.env.HOME;
+  process.env.HOME = home;
+  try {
+    return await fn();
+  } finally {
+    process.env.HOME = prevHome;
+  }
+}
+
+test("rovo discovery warns on every scan about session files it cannot read, and reads the rest", async () => {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "backpass-rovo-drift-")));
+  const repoRoot = path.join(dir, "project");
+  fs.mkdirSync(repoRoot);
+  const { home, broken } = writeRovoHomeWithBrokenSession(dir, repoRoot);
+  let cache = { version: 1, entries: {} };
+  const config = {
+    discovery: { since: "all", harnesses: ["rovo"], worktreeGlobs: [] },
+    state: {
+      root: path.join(dir, "state"),
+      readScanCache: () => cache,
+      writeScanCache: (next) => {
+        cache = next;
+      },
+    },
+  };
+  const repo = { name: "project", worktrees: [repoRoot], remotes: [] };
+
+  try {
+    await withHome(home, async () => {
+      // The second scan answers the readable session from the scan cache; the broken file
+      // is still reported, so the warning does not go quiet after the first run.
+      for (const scan of ["first scan", "cached scan"]) {
+        const lines = [];
+        setLoggerSink((line) => lines.push(line));
+        let result;
+        try {
+          result = await discoverTranscripts({ repo, config });
+        } finally {
+          setLoggerSink(null);
+        }
+        assert.deepEqual(
+          result.transcripts.map((row) => row.nativeId),
+          [ROVO_SESSION_ID],
+          scan,
+        );
+        assert.equal(result.perHarness.rovo.skipped, 1, scan);
+        assert.equal(lines.length, 1, `${scan}: ${JSON.stringify(lines)}`);
+        assert.ok(
+          lines[0].includes(
+            `rovo: 1 session file unreadable or in an unrecognised format - skipped (${broken}: session_context.json is unreadable or not valid JSON)`,
+          ),
+          `${scan}: ${lines[0]}`,
+        );
+      }
+    });
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("the SSH probe reports Rovo session files it cannot read and still returns the rest", async () => {
+  const { discover } = await import("../src/discovery/remote/probe.js");
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "backpass-rovo-probe-")));
+  const repoRoot = path.join(dir, "project");
+  fs.mkdirSync(repoRoot);
+  const { home, broken } = writeRovoHomeWithBrokenSession(dir, repoRoot);
+
+  try {
+    const result = await withHome(home, () => discover({ harnesses: ["rovo"] }));
+    assert.deepEqual(
+      result.transcripts.map((descriptor) => descriptor.id),
+      [ROVO_SESSION_ID],
+    );
+    assert.ok(
+      result.warnings.includes(
+        `rovo: 1 session file unreadable or in an unrecognised format - skipped (${broken}: session_context.json is unreadable or not valid JSON)`,
+      ),
+      JSON.stringify(result.warnings),
+    );
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test("cursor CLI chat directories are addressed by md5 of the cwd", () => {

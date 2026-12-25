@@ -40,6 +40,7 @@ import path from "node:path";
  *             collision. Dual auth (`login` vs `--api-key`) is process-level. Not on
  *             the default ladder; a custom ladder uses the same resolver.
  *   hermes    Discovery only; not an acpx model-resolution backend.
+ *   rovo      Discovery only; not an acpx model-resolution backend.
  *
  * Harnesses with no auth-class signal (codex/claude/grok/cursor, and custom-ladder
  * acpx agents) keep unique matches unchanged and refuse unrankable collisions loudly.

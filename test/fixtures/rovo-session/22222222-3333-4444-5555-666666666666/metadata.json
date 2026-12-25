@@ -1,0 +1,12 @@
+{
+    "bookmarks": [],
+    "compaction_threshold_tokens": null,
+    "context_pressure": {
+        "compaction_count": 0,
+        "last_band": null
+    },
+    "fork_data": null,
+    "is_manual_title": false,
+    "title": "Fix failing add test",
+    "workspace_path": "/repo/demo"
+}
