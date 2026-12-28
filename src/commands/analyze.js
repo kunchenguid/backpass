@@ -87,17 +87,17 @@ export function primaryMemoryFile(repo, config, scope = null) {
   };
 }
 
-export async function runAnalysis(ctx) {
+export async function runAnalysis(ctx, { requireSynthesis = false } = {}) {
   try {
     reclaimExpiredRawFiles(ctx.config.state.root);
-    return await runAnalysisCore(ctx);
+    return await runAnalysisCore(ctx, requireSynthesis);
   } finally {
     await closeRemoteDiscovery(ctx);
     pruneHostCache(ctx.config.state.root);
   }
 }
 
-async function runAnalysisCore(ctx) {
+async function runAnalysisCore(ctx, requireSynthesis) {
   const { repo, scope, config } = ctx;
   const { file, hash, skills, nested: weights } = primaryMemoryFile(repo, config, scope);
   // Deterministic by design: tokens and units come from parsing the file, no model.
@@ -116,6 +116,10 @@ async function runAnalysisCore(ctx) {
     info(`${color.yellow("·")} no transcripts associated with this ${scope?.kind === "user" ? "user" : "repo"}`);
     return { file, hash, skills, transcripts, perHarness, summary: null, nested: [], attribution: null };
   }
+
+  // A full pass needs a synthesis agent. Resolve it before paying for analysis.
+  // The resolver keeps the pick for the proposal, and standalone analyze skips it.
+  if (requireSynthesis) await config.agents.resolve("synthesis");
 
   const summary = await analyzeTranscripts({
     transcripts,

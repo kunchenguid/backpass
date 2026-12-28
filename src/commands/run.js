@@ -55,7 +55,7 @@ export async function cmdRun(ctx) {
       return 0;
     }
 
-    const analysis = await runAnalysis(ctx);
+    const analysis = await runAnalysis(ctx, { requireSynthesis: true });
 
     if (!analysis.transcripts.length) {
       tui?.stop();

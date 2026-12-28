@@ -375,6 +375,20 @@ test("AUTH_REQUIRED mid-run falls through to the next candidate", async () => {
   assert.deepEqual(replay.calls, [], "the demotion remains cached while auth state is unchanged");
 });
 
+test("synthesis skips its preselected candidate when analysis demotes the same ladder entry", async () => {
+  const { resolver } = resolverWith({
+    "pi|grok-4.6": { resolvedModel: "xai/grok-4.6" },
+    "opencode|grok-4.6": {},
+  });
+  assert.equal((await resolver.resolve("synthesis")).agent, "pi");
+  const analysis = await resolver.withFallthrough("analysis", async (pick) => {
+    if (pick.agent === "pi") throw authRequired(pick.agent);
+    return pick.agent;
+  });
+  assert.equal(analysis, "opencode");
+  assert.equal(await resolver.withFallthrough("synthesis", async (pick) => pick.agent), "opencode");
+});
+
 test("a clean exit with no output (e.g. exhausted provider credits) falls through to the next candidate", async () => {
   const verdicts = {
     "pi|gpt-5.6-luna": { resolvedModel: "openai/gpt-5.6-luna" },
