@@ -62,6 +62,8 @@ function scrubGapLedger(ledger) {
  *                          (hunk key always; add/rewrite/remove also remember gap and
  *                          instruction identities so a reworded proposal stays suppressed)
  *   gap-ledger.json        gap observations by gap and session, accumulated across runs (src/gap-ledger.js)
+ *   gap-ledger.trace-only.json the same for `analysis.rawTranscript: false` runs, kept apart so
+ *                          sightings quoted from raw-only text never corroborate a trace-only run
  *   agent-probe-cache.json TTL'd availability/auth verdicts per agent|model (src/agents.js)
  *   prompts/               the exact prompts of the last run, one file per model turn
  *   raw/                   a SQLite-store session's events while its analysis call runs (src/analyze.js)
@@ -84,6 +86,7 @@ export class State {
     this.proposalPath = path.join(this.root, "proposal.json");
     this.rejectionsPath = path.join(this.root, "rejections.json");
     this.gapLedgerPath = path.join(this.root, "gap-ledger.json");
+    this.traceOnlyGapLedgerPath = path.join(this.root, "gap-ledger.trace-only.json");
     this.probeCachePath = path.join(this.root, "agent-probe-cache.json");
   }
 
@@ -241,16 +244,24 @@ export class State {
     this.writeJsonFile(this.rejectionsPath, rejections);
   }
 
-  /** Fail-soft: a missing or corrupt ledger starts empty and is rebuilt from this run's evidence. */
-  readGapLedger() {
-    const value = this.readJsonFile(this.gapLedgerPath, null);
+  /**
+   * Fail-soft: a missing or corrupt ledger starts empty and is rebuilt from this run's evidence.
+   * Trace-only runs (`rawTranscript === false`) read and write their own ledger, like their
+   * evidence keys (`evidenceKey`); neither mode's history is migrated into or erased by the other.
+   */
+  gapLedgerPathFor(rawTranscript = true) {
+    return rawTranscript === false ? this.traceOnlyGapLedgerPath : this.gapLedgerPath;
+  }
+
+  readGapLedger(rawTranscript = true) {
+    const value = this.readJsonFile(this.gapLedgerPathFor(rawTranscript), null);
     return value && value.version === 1 && value.entries && typeof value.entries === "object"
       ? scrubGapLedger(value)
       : { version: 1, entries: {} };
   }
 
-  writeGapLedger(ledger) {
-    this.writeJsonFile(this.gapLedgerPath, ledger);
+  writeGapLedger(ledger, rawTranscript = true) {
+    this.writeJsonFile(this.gapLedgerPathFor(rawTranscript), ledger);
   }
 
   readProbeCache() {
@@ -288,15 +299,19 @@ function migrateEvidenceRecord(record, transcript, identity) {
   };
 }
 
+// Keep the existing cache for default runs. Trace-only evidence requires every quote
+// to match the distilled trace, so it must not share an index with raw-enabled runs.
 export const ANALYSIS_INDEX_VERSION = 5;
+const TRACE_ONLY_INDEX_VERSION = `${ANALYSIS_INDEX_VERSION}:trace-only-v1`;
 
 /**
  * Cache key for a transcript's analysis: its content signature, the memory-surface hash,
  * and the analysis index version. Changing any of them invalidates the evidence.
  */
-export function evidenceKey(transcript, memoryHash) {
+export function evidenceKey(transcript, memoryHash, rawTranscript = true) {
+  const version = rawTranscript ? ANALYSIS_INDEX_VERSION : TRACE_ONLY_INDEX_VERSION;
   const content = transcript.contentSignature || `${transcript.mtimeMs}:${transcript.bytes}`;
-  return `${transcriptIdentity(transcript)}:${content}:${memoryHash}:analysis-index-v${ANALYSIS_INDEX_VERSION}`;
+  return `${transcriptIdentity(transcript)}:${content}:${memoryHash}:analysis-index-v${version}`;
 }
 
 /**
@@ -306,10 +321,10 @@ export function evidenceKey(transcript, memoryHash) {
  * When supplied, `memoryPath` also scopes reuse to the instruction index analyzed;
  * separate memory targets share a surface hash but have different instruction IDs.
  */
-export function isEvidenceFresh(evidence, transcript, memoryHash, memoryPath = null) {
+export function isEvidenceFresh(evidence, transcript, memoryHash, memoryPath = null, rawTranscript = true) {
   if (!evidence || evidence.status !== "ok") return false;
   if (memoryPath !== null && evidence.memoryPath !== memoryPath) return false;
-  return evidence.key === evidenceKey(transcript, memoryHash);
+  return evidence.key === evidenceKey(transcript, memoryHash, rawTranscript);
 }
 
 /** Optional reject-reason tokens the apply surface may attach. Unknown tokens are dropped. */

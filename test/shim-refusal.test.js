@@ -41,7 +41,7 @@ const promptFile = path.join(fixtureDir, "prompt.md");
 fs.writeFileSync(promptFile, "analyze this\n");
 
 /** A real, existing repo directory whose name cmd.exe would expand. */
-const refusedCwd = fs.mkdtempSync(path.join(os.tmpdir(), "backpass-%BUILD%-"));
+const refusedCwd = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "backpass-%BUILD%-")));
 const refusedInMessage = JSON.stringify(refusedCwd);
 
 process.env.BACKPASS_ACPX_BIN = fakeAcpx;

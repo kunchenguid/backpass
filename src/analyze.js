@@ -167,9 +167,10 @@ function foldSpace(text) {
  * also appear in that trace (whitespace folded). A quote that is long enough but not in
  * the trace is a paraphrase, and a paraphrase is a claim without evidence. When the model
  * reports `usedRawTranscript`, the quote may come from text the distiller truncated or
- * elided, so the substring check is skipped rather than punishing the honest path. Only
- * the literal boolean opts out: a model that answers `"false"` must still anchor its
- * quotes, or a stringly-typed reply would disable the check it is meant to fail.
+ * elided, so the substring check is skipped rather than punishing the honest path. Trace-only
+ * analysis always checks the quote. Otherwise only the literal boolean opts out: a model
+ * that answers `"false"` must still anchor its quotes, or a stringly-typed reply would
+ * disable the check it is meant to fail.
  *
  * `quotesNotInTrace` counts what the trace check rejected, so a run whose analysis model
  * paraphrases everything reads as that rather than as a clean repo.
@@ -183,12 +184,12 @@ function foldSpace(text) {
  * means every downstream consumer - the gap ledger, the fold, the synthesis and
  * annotation prompts, the proposal - sees the same already-redacted representation.
  */
-export function sanitizeEvidence(parsed, memoryFile = null, trace = null) {
+export function sanitizeEvidence(parsed, memoryFile = null, trace = null, rawTranscript = true) {
   const clean = {
     positive: [],
     negative: [],
     gaps: [],
-    usedRawTranscript: parsed?.usedRawTranscript === true,
+    usedRawTranscript: rawTranscript && parsed?.usedRawTranscript === true,
     quotesNotInTrace: 0,
   };
   if (!parsed || typeof parsed !== "object") return clean;
@@ -290,12 +291,17 @@ async function analyzeOne({
   alsoLoaded = "",
 }) {
   const raw = await readTranscript(transcript);
-  const rawFile = sessionRawPath(transcript, config.state);
-  const distilled = distill(raw.events, {
-    ...transcript,
-    model: raw.model,
-    rawPath: rawFile ?? raw.rawPath,
-  });
+  const rawTranscript = config.analysis?.rawTranscript !== false;
+  const rawFile = rawTranscript ? sessionRawPath(transcript, config.state) : null;
+  const distilled = distill(
+    raw.events,
+    {
+      ...transcript,
+      model: raw.model,
+      rawPath: rawFile ?? raw.rawPath,
+    },
+    { rawTranscript },
+  );
 
   emitProgress("analyze:lane", {
     slot,
@@ -339,6 +345,9 @@ async function analyzeOne({
       ALSO_LOADED: alsoLoaded,
       SKILLS: skillIndex,
       OPEN_GAPS: openGapIndex,
+      RAW_ACCESS: rawTranscript
+        ? "Open the raw transcript only if a specific claim cannot be verified from the trace. Reading it costs time. Set `usedRawTranscript` accordingly."
+        : "Use only the distilled trace. Do not open any transcript files. Set `usedRawTranscript` to false.",
       TRACE: distilled.trace,
     });
 
@@ -382,7 +391,7 @@ async function analyzeOne({
     return {
       status: "ok",
       evidence: {
-        ...sanitizeEvidence(parsed, memoryFile, distilled.trace),
+        ...sanitizeEvidence(parsed, memoryFile, distilled.trace, rawTranscript),
         ...(result.permissionDenied ? { deniedRequests: result.deniedRequests } : {}),
       },
       usage: usageRecord(ranWith, result),
@@ -479,7 +488,7 @@ export async function analyzeTranscripts({
 
   for (const transcript of transcripts) {
     const existing = state.readEvidence(transcript);
-    if (!force && isEvidenceFresh(existing, transcript, memoryHash, memoryFile.path)) {
+    if (!force && isEvidenceFresh(existing, transcript, memoryHash, memoryFile.path, config.analysis?.rawTranscript)) {
       const updatedTranscript = { ...existing.transcript, ...transcriptMetadata(transcript) };
       if (JSON.stringify(existing.transcript) !== JSON.stringify(updatedTranscript)) {
         state.writeEvidence(transcript, { ...existing, transcript: updatedTranscript });
@@ -535,7 +544,7 @@ export async function analyzeTranscripts({
   // gap id instead of coining a paraphrase of it (`matchesGap` in the reply schema), and
   // the skill index, so a mistake an existing skill's content covers is reported as a
   // failed trigger (`coveredBySkill`) instead of a brand-new gap.
-  const openGapIndex = renderOpenGapIndex(state.readGapLedger(), memoryFile.path);
+  const openGapIndex = renderOpenGapIndex(state.readGapLedger(config.analysis?.rawTranscript), memoryFile.path);
   const skillIndex = renderSkillIndexForAnalysis(
     modelCwd && path.resolve(modelCwd) !== path.resolve(repo.root)
       ? skills.map((skill) => ({
@@ -555,7 +564,7 @@ export async function analyzeTranscripts({
       transcript: transcriptMetadata(transcript),
       memoryHash,
       memoryPath: memoryFile.path,
-      key: evidenceKey(transcript, memoryHash),
+      key: evidenceKey(transcript, memoryHash, config.analysis?.rawTranscript),
       analyzedAt: new Date().toISOString(),
     };
 

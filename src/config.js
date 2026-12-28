@@ -442,6 +442,9 @@ function validate(config, { kind = "project", repoRoot = null } = {}) {
   if (!Number.isInteger(config.jobs) || config.jobs < 1) {
     throw new UserError("config.jobs must be an integer >= 1");
   }
+  if (config.analysis.rawTranscript !== undefined && typeof config.analysis.rawTranscript !== "boolean") {
+    throw new UserError("config.analysis.rawTranscript must be a boolean");
+  }
   for (const role of ["analysis", "synthesis"]) {
     if (config[role].model && !config[role].agent) {
       throw new UserError(

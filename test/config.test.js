@@ -45,6 +45,10 @@ test("the defaults match the approved design", () => {
   );
 });
 
+test("raw transcript access requires a boolean when configured", () => {
+  assert.throws(() => loadConfig(tempRepo({ analysis: { rawTranscript: "false" } })), /analysis.rawTranscript/);
+});
+
 test("a model without an agent is rejected rather than half-auto-picked", () => {
   assert.throws(() => loadConfig(tempRepo({ synthesis: { model: "claude-opus-5" } })), UserError);
   const ok = loadConfig(tempRepo({ synthesis: { agent: "claude", model: "claude-opus-5" } }));
