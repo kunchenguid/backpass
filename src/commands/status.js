@@ -1,9 +1,11 @@
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 
 import { userClaudeSkillsDir } from "../config.js";
 import { color, json, out } from "../logger.js";
 import { resolveMemoryFiles } from "../memory.js";
+import { mainCheckoutRoot } from "../repo.js";
 import { nestedBudget, nestedReachWarning, readNestedReach, resolveNestedMemoryFiles } from "../nested.js";
 import {
   loadProjectSkills,
@@ -13,9 +15,34 @@ import {
 } from "../skills.js";
 import { crossSurfaceDuplicates } from "../overlap.js";
 import { HostCache, pruneHostCache } from "../discovery/cache.js";
-import { budgetBar, budgetStatus, formatTokens } from "../tokens.js";
+import { budgetBar, budgetStatus, estimateTokensFromBytes, formatTokens } from "../tokens.js";
 import { table } from "./scan.js";
 import { candidateKey, isProbeEntryFresh, resolvedEffort } from "../agents.js";
+
+function measureClaudeAutoMemory(root) {
+  const configDir = process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), ".claude");
+  const project = root.replace(/[^a-zA-Z0-9]/g, "-");
+  const index = path.resolve(configDir, "projects", project, "memory", "MEMORY.md");
+  try {
+    const fd = fs.openSync(index, fs.constants.O_RDONLY | fs.constants.O_NONBLOCK);
+    try {
+      if (!fs.fstatSync(fd).isFile()) return null;
+      const prefix = Buffer.alloc(25 * 1024);
+      const length = fs.readSync(fd, prefix, 0, prefix.length, 0);
+      let lines = 0;
+      let bytes = 0;
+      while (bytes < length && lines < 200) {
+        if (prefix[bytes] === 10) lines++;
+        bytes++;
+      }
+      return { path: index, tokens: estimateTokensFromBytes(bytes) };
+    } finally {
+      fs.closeSync(fd);
+    }
+  } catch {
+    return null;
+  }
+}
 
 export async function cmdStatus(ctx) {
   const { repo, config, scope } = ctx;
@@ -34,6 +61,7 @@ export async function cmdStatus(ctx) {
   const proposal = state.readProposal();
   const rejections = state.readRejections();
   const userScope = scope?.kind === "user";
+  const claudeAutoMemory = userScope ? null : measureClaudeAutoMemory(mainCheckoutRoot(repo.root));
   const overflow = resolveOverflowTarget(repo.root, config.skillsDir, {
     claudeSkillsDir: userScope ? userClaudeSkillsDir() : undefined,
     allowExternal: userScope,
@@ -101,6 +129,7 @@ export async function cmdStatus(ctx) {
     json({
       repo: repo.name,
       budgets,
+      ...(claudeAutoMemory ? { claudeAutoMemory } : {}),
       ...(nestedAttribution ? { nestedAttribution } : {}),
       crossSurfaceDuplicates: duplicates,
       evidence: counts,
@@ -137,6 +166,9 @@ export async function cmdStatus(ctx) {
       `  ${b.label.padEnd(width)} ${budgetBar(b)} ${formatTokens(b.current)} / ${formatTokens(b.capTokens)} tok` +
         ` · ${b.instructions} instructions${state_}`,
     );
+  }
+  if (claudeAutoMemory) {
+    out(`  Claude auto memory (MEMORY.md)  ${formatTokens(claudeAutoMemory.tokens)} tok estimated when enabled`);
   }
   if (skills.length) {
     const skillTokens = skills.reduce((n, s) => n + s.bodyTokens, 0);

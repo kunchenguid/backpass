@@ -50,6 +50,19 @@ export function gitToplevel(cwd) {
   }
 }
 
+function gitCommonDir(root) {
+  try {
+    return realpathOrSelf(path.resolve(root, git(["rev-parse", "--git-common-dir"], root)));
+  } catch {
+    return null;
+  }
+}
+
+export function mainCheckoutRoot(root) {
+  const commonDir = gitCommonDir(root);
+  return commonDir && path.basename(commonDir) === ".git" ? path.dirname(commonDir) : root;
+}
+
 /** Worktree paths for the repo, realpath-normalized (design section 2.1, tier 1). */
 export function listWorktrees(root) {
   let raw;
@@ -60,12 +73,7 @@ export function listWorktrees(root) {
   }
   // With `git init --separate-git-dir`, git reports the external git dir as the
   // main `worktree` entry; it is not a checkout, so it must not be counted as one.
-  let commonDir = null;
-  try {
-    commonDir = realpathOrSelf(path.resolve(root, git(["rev-parse", "--git-common-dir"], root)));
-  } catch {
-    // keep every reported entry
-  }
+  const commonDir = gitCommonDir(root);
   const paths = [realpathOrSelf(root)];
   for (const line of raw.split("\n")) {
     if (!line.startsWith("worktree ")) continue;

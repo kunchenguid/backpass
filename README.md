@@ -565,6 +565,11 @@ pass optimizes under.
 **Default: 5,000 estimated tokens (~20KB)** for the always-loaded surface, configurable.
 The estimator is bytes/4 - harness-neutral, ±15%.
 
+Project-scope `backpass status` separately estimates startup tokens for Claude sessions with auto memory enabled.
+It counts the first 200 lines or 25 KB of the project’s `memory/MEMORY.md`, whichever comes first.
+Topic files load on demand. The estimate is report-only and appears as `claudeAutoMemory` in `status --json`
+when the index is readable. See [Claude Code auto memory](https://code.claude.com/docs/en/memory#how-it-works).
+
 For the root file, the gated number is the **memory file plus every skill's
 `description:` line** - that is what an agent pays on every session. Named nested
 files have separate file-only budgets (see [Nested memory files](#10-nested-memory-files-in-a-monorepo)).
