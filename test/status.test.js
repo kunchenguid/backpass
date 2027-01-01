@@ -1,12 +1,15 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 import { cmdStatus } from "../src/commands/status.js";
 import { loadConfig } from "../src/config.js";
 import { nestedReach, writeNestedReach } from "../src/nested.js";
 import { State } from "../src/state.js";
 import { estimateTokens } from "../src/tokens.js";
-import { makeRepo } from "./helpers/staging.js";
+import { makeRepo, writeIn } from "./helpers/staging.js";
 
 const MEMORY = "# Rules\n\n- Keep changes focused.\n";
 const DESCRIPTION = "Load before changing database queries.";
@@ -176,4 +179,46 @@ test("status shows each nested file's sampled-session reach and warns only below
 
   const plain = JSON.parse((await captureStatus(repo, true)).join("\n"));
   assert.equal(plain.nestedAttribution, undefined);
+});
+
+test("project status estimates only the startup prefix of its Claude auto memory index", () => {
+  const repo = makeRepo({ "AGENTS.md": MEMORY, "src/example.js": "" });
+  const home = makeRepo().root;
+  const configDir = path.join(home, "claude-profile");
+  const memoryDir = (root) => path.join(configDir, "projects", root.replace(/[^a-zA-Z0-9]/g, "-"), "memory");
+  const selected = memoryDir(repo.root);
+  writeIn(memoryDir(home), "MEMORY.md", "Another project's index.");
+  writeIn(selected, "topic.md", "On demand. ".repeat(100));
+  execFileSync("git", ["init", "-q"], { cwd: repo.root });
+  const cli = fileURLToPath(new URL("../bin/backpass.js", import.meta.url));
+  const statusFrom = (cwd, ...args) =>
+    execFileSync(process.execPath, [cli, "status", ...args], {
+      cwd,
+      env: { ...process.env, HOME: home, USERPROFILE: home, CLAUDE_CONFIG_DIR: configDir, NO_COLOR: "1" },
+      encoding: "utf8",
+    });
+  const status = (...args) => statusFrom(path.join(repo.root, "src"), ...args);
+  const before = JSON.parse(status("--json"));
+  assert.equal(before.claudeAutoMemory, undefined);
+  assert.doesNotMatch(status(), /Claude auto memory/);
+
+  const prefix = "éé\n".repeat(200);
+  writeIn(selected, "MEMORY.md", prefix + "Beyond line 200.".repeat(100));
+  const report = JSON.parse(status("--json"));
+  assert.deepEqual(report.budgets, before.budgets);
+  assert.deepEqual(report.claudeAutoMemory, { path: path.join(selected, "MEMORY.md"), tokens: estimateTokens(prefix) });
+  assert.match(status(), /BUDGET \(always-loaded\)[^]*Claude auto memory \(MEMORY\.md\) +250 tok[^]*CACHE/);
+
+  const worktree = path.join(home, "linked");
+  execFileSync(
+    "git",
+    ["-c", "user.name=Test", "-c", "user.email=test@example.org", "commit", "--allow-empty", "-qm", "initial"],
+    { cwd: repo.root },
+  );
+  execFileSync("git", ["worktree", "add", "-q", "--detach", worktree], { cwd: repo.root });
+  assert.deepEqual(JSON.parse(statusFrom(worktree, "--json")).claudeAutoMemory, report.claudeAutoMemory);
+
+  writeIn(selected, "MEMORY.md", "界".repeat(10000));
+  assert.equal(JSON.parse(status("--json")).claudeAutoMemory.tokens, 6400);
+  assert.equal(JSON.parse(status("--scope", "user", "--json")).claudeAutoMemory, undefined);
 });
